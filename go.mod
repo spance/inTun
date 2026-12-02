@@ -1,8 +1,6 @@
 module github.com/spance/intun
 
-go 1.25.0
-
-toolchain go1.25.12
+go 1.26.11
 
 require (
 	charm.land/bubbles/v2 v2.1.1
@@ -13,10 +11,10 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/kevinburke/ssh_config v1.6.0
 	github.com/pkg/sftp v1.13.11
-	golang.org/x/crypto v0.54.0
+	golang.org/x/crypto v0.59.0
 	golang.org/x/sync v0.22.0
-	golang.org/x/sys v0.47.0
-	golang.org/x/term v0.45.0
+	golang.org/x/sys v0.50.0
+	golang.org/x/term v0.48.0
 )
 
 require (

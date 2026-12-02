@@ -129,7 +129,7 @@ SFTP screen:
 
 ### Requirements
 
-- Go 1.25+ (required by the Charm v2 stack)
+- Go 1.26.11+ to build from source
 - SSH agent, SSH key, or password authentication
 - SSH config file at `~/.ssh/config` (optional, for host discovery)
 - SSH server with SFTP subsystem enabled (only required for the SFTP manager)

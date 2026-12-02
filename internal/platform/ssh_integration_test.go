@@ -29,7 +29,7 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 	}
 	conn := connIface.(*SSHConnection)
 	t.Cleanup(func() { _ = conn.Stop() })
-	waitForSSHClientReady(t, conn)
+	waitForSSHConnectionReady(t, conn)
 
 	rawClient, err := conn.NewSFTPClient()
 	if err != nil {
@@ -85,7 +85,7 @@ func TestSSHExecutorConnectsThroughProxyJump(t *testing.T) {
 	}
 	conn := connIface.(*SSHConnection)
 	t.Cleanup(func() { _ = conn.Stop() })
-	waitForSSHClientReady(t, conn)
+	waitForSSHConnectionReady(t, conn)
 
 	conn.mu.RLock()
 	forwardCount := len(conn.forwards)

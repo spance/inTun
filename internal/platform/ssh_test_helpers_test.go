@@ -58,7 +58,7 @@ func newIntegrationSigner(t *testing.T) ssh.Signer {
 	return signer
 }
 
-func waitForSSHClientReady(t *testing.T, conn *SSHConnection) {
+func waitForSSHConnectionReady(t *testing.T, conn *SSHConnection) {
 	t.Helper()
 
 	waitForCondition(t, func() bool {
@@ -67,7 +67,7 @@ func waitForSSHClientReady(t *testing.T, conn *SSHConnection) {
 		if conn.lastError != "" {
 			t.Fatalf("connection failed before becoming ready: %s", conn.lastError)
 		}
-		return conn.client != nil
+		return conn.ready && !conn.exited
 	})
 }
 
