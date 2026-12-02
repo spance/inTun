@@ -39,8 +39,8 @@ func (m Model) renderShortcuts() string {
 		}
 	case ScreenInputPort:
 		items = []shortcutCommand{
-			{"0-9", "Input Port"},
 			{"Enter", "Confirm"},
+			{"Ctrl+U", "Clear"},
 			{"Esc", "Back"},
 		}
 	case ScreenSFTP:

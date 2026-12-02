@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -39,8 +40,11 @@ func run() error {
 		fmt.Fprintf(os.Stderr, "You can still create tunnels manually.\n\n")
 	}
 
-	manager := tunnel.NewManager(nil)
 	defer logging.Close()
+	history := openTunnelHistory()
+	defer history.Close()
+	manager := tunnel.NewManager(nil)
+	manager.SetHistory(history)
 	defer manager.StopAll()
 
 	mon := monitor.NewMonitor(manager, time.Second)
@@ -56,4 +60,13 @@ func run() error {
 		closeErr = closer.Close()
 	}
 	return errors.Join(runErr, closeErr)
+}
+
+func openTunnelHistory() *tunnel.History {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		logging.Default().Warn("tunnel history is only available for this session", "error", err)
+		return tunnel.OpenHistory("")
+	}
+	return tunnel.OpenHistory(filepath.Join(dir, "intun", "tunnel-history"))
 }

@@ -39,6 +39,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKeyPress(msg)
+	case tea.PasteMsg:
+		if m.screen == ScreenInputPort && !m.promptMode && !m.confirmQuit && m.pendingTunnelCreate == nil && !m.statusConfirm {
+			m.appendTunnelInput(msg.Content)
+		}
+		return m, nil
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)

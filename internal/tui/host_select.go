@@ -62,10 +62,8 @@ func (m Model) handleManualHostKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = err
 			return m, nil
 		}
-		m.err = nil
 		m.manualHostInput.Blur()
-		m.selectedHost = host
-		m.screen = ScreenSelectType
+		m.selectTunnelHost(host)
 		return m, nil
 	case "esc":
 		m.err = nil

@@ -34,6 +34,7 @@ type tunnelCreationState struct {
 	typeScroll          int
 	selectedType        tunnel.TunnelType
 	selectedProtocol    tunnel.NetworkProtocol
+	forwardDefaults     []platform.ForwardSpec
 	localPort           string
 	remotePort          string
 	portInput           string

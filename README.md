@@ -66,7 +66,11 @@ Launch intun:
    - **Remote TCP**: Forward a remote TCP port to a local service (supports LAN targets)
    - **Remote UDP**: Expose a remote UDP port and relay datagrams to a local UDP service
    - **Dynamic TCP**: Create a SOCKS5 TCP proxy
-4. Enter port numbers as prompted
+4. Confirm or edit the listen and target addresses (Dynamic TCP uses a single port).
+
+After a tunnel reaches **Running**, inTun remembers its addresses for that SSH profile and tunnel type. The next time you select the profile, inTun highlights the last successful type and fills each address from that type's saved configuration. Press `Enter` to reuse a value or `Ctrl+U` to clear it. Non-loopback Remote UDP binds still ask for confirmation.
+
+Defaults survive app restarts and are stored under `intun/tunnel-history` in the OS user configuration directory. Remove that directory with inTun closed to clear all saved defaults.
 
 ### Protocol Model
 

@@ -1,9 +1,10 @@
 package tui
 
 import (
+	"unicode/utf8"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/platform"
-	"github.com/spance/intun/internal/tunnel"
 )
 
 func (m Model) handleHostSelectKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -20,10 +21,9 @@ func (m Model) handleHostSelectKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	hosts := m.filteredHosts()
 	switch msg.String() {
 	case "enter":
-		if len(hosts) > 0 && m.hostCursor < len(hosts) {
-			m.selectedHost = hosts[m.hostCursor]
+		if m.hostCursor >= 0 && m.hostCursor < len(hosts) {
 			m = m.stopHostFilter(false)
-			m.screen = ScreenSelectType
+			m.selectTunnelHost(hosts[m.hostCursor])
 			return m, nil
 		}
 	case "esc", "q":
@@ -88,12 +88,7 @@ func (m Model) handleTypeSelectKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch keyMsg.String() {
 	case "enter":
 		if m.typeCursor >= 0 && m.typeCursor < len(items) {
-			item := items[m.typeCursor]
-			m.selectedType = item.t
-			m.selectedProtocol = item.p
-			m.screen = ScreenInputPort
-			m.portInput = ""
-			m.inputMode = 0
+			m.beginTunnelInput(items[m.typeCursor])
 			return m, nil
 		}
 	case "esc", "q":
@@ -155,22 +150,21 @@ func (m Model) handlePortInputKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.completeSelectedTunnel(m.localPort, m.remotePort)
 		}
 		return m, nil
-	case "esc", "q":
+	case "esc":
 		m.screen = ScreenSelectType
+		m.err = nil
+	case "ctrl+u":
+		m.portInput = ""
+		m.err = nil
 		return m, nil
 	case "backspace":
 		if len(m.portInput) > 0 {
-			m.portInput = string([]rune(m.portInput)[:len([]rune(m.portInput))-1])
+			_, size := utf8.DecodeLastRuneInString(m.portInput)
+			m.portInput = m.portInput[:len(m.portInput)-size]
+			m.err = nil
 		}
 	default:
-		if text := msg.Key().Text; text != "" {
-			allowAddr := m.selectedType == tunnel.Remote || m.selectedType == tunnel.Local
-			for _, r := range text {
-				if validPortInputRune(r, allowAddr) {
-					m.portInput += string(r)
-				}
-			}
-		}
+		m.appendTunnelInput(msg.Key().Text)
 	}
 	return m, nil
 }

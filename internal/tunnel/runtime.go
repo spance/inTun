@@ -39,21 +39,22 @@ func (t *Tunnel) beginStart(cancel context.CancelFunc) (uint64, detachedRuntime,
 	return t.generation, previous, nil
 }
 
-func (t *Tunnel) installConnection(generation uint64, conn platform.Connection) bool {
+func (t *Tunnel) installConnection(generation uint64, conn platform.Connection) (installed bool, connectedAt time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.deleted || t.generation != generation || t.status != StatusConnecting {
-		return false
+		return false, time.Time{}
 	}
 	t.conn = conn
 	switch {
 	case conn.IsRunning():
 		t.status = StatusRunning
+		return true, time.Now()
 	case conn.Error() != "":
 		t.status = StatusError
 		t.failure = platform.ParseFailure(conn.Error())
 	}
-	return true
+	return true, time.Time{}
 }
 
 func (t *Tunnel) stopRuntime(status Status, failure *platform.Failure) detachedRuntime {
@@ -126,14 +127,15 @@ func (t *Tunnel) setFailure(generation uint64, failure *platform.Failure) bool {
 	return true
 }
 
-func (t *Tunnel) CheckStatus() {
+// CheckStatus returns the time of a new transition to Running, if any.
+func (t *Tunnel) CheckStatus() time.Time {
 	t.mu.RLock()
 	status := t.status
 	conn := t.conn
 	generation := t.generation
 	t.mu.RUnlock()
 	if conn == nil {
-		return
+		return time.Time{}
 	}
 
 	var next Status
@@ -146,11 +148,11 @@ func (t *Tunnel) CheckStatus() {
 			next = StatusError
 			failure = platform.ParseFailure(errMsg)
 		} else {
-			return
+			return time.Time{}
 		}
 	case StatusRunning:
 		if conn.IsRunning() {
-			return
+			return time.Time{}
 		}
 		next = StatusError
 		failure = platform.ParseFailure(conn.Error())
@@ -158,15 +160,19 @@ func (t *Tunnel) CheckStatus() {
 			failure = &platform.Failure{Code: platform.FailureSSHConnectionLost, Detail: "connection stopped"}
 		}
 	default:
-		return
+		return time.Time{}
 	}
 
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if !t.deleted && t.generation == generation && t.conn == conn && t.status == status {
 		t.status = next
 		t.failure = failure
+		if next == StatusRunning {
+			return time.Now()
+		}
 	}
-	t.mu.Unlock()
+	return time.Time{}
 }
 
 func (t *Tunnel) refreshStats(shouldPing bool, interval time.Duration) {

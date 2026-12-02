@@ -2,7 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"net"
+	"strings"
 
+	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/platform"
 	"github.com/spance/intun/internal/tunnel"
 )
@@ -19,6 +22,91 @@ type tunnelInputStep struct {
 	errorName string
 	allowHost bool
 	target    tunnelInputTarget
+}
+
+func (m *Model) selectTunnelHost(host config.Host) {
+	m.selectedHost = host
+	m.err = nil
+	m.screen = ScreenSelectType
+	m.forwardDefaults = m.manager.RecentForwards(host.Name, *m.buildSSHConfig())
+	m.typeCursor = 0
+	if len(m.forwardDefaults) > 0 {
+		last := m.forwardDefaults[0]
+		for index, item := range tunnelTypeItems() {
+			if item.t == last.Type && item.p == last.Protocol {
+				m.typeCursor = index
+				break
+			}
+		}
+	}
+	m.typeScroll = clampScroll(m.typeCursor, 0, selectListVisibleItems(m.height, typeListHeight))
+}
+
+func (m *Model) beginTunnelInput(item typeItem) {
+	m.selectedType = item.t
+	m.selectedProtocol = item.p
+	m.screen = ScreenInputPort
+	m.localPort = ""
+	m.remotePort = ""
+	m.inputMode = 0
+	m.err = nil
+	m.fillTunnelInput()
+}
+
+func (m *Model) fillTunnelInput() {
+	m.portInput = ""
+	step, ok := m.currentTunnelInputStep()
+	if !ok {
+		return
+	}
+	for _, spec := range m.forwardDefaults {
+		if spec.Type == m.selectedType && spec.Protocol == m.selectedProtocol {
+			m.portInput = step.defaultValue(spec)
+			return
+		}
+	}
+}
+
+func (step tunnelInputStep) defaultValue(spec platform.ForwardSpec) string {
+	address := spec.LocalAddr
+	if step.target == tunnelInputRemote {
+		address = spec.RemoteAddr
+	}
+	if filterTunnelInput(address, true) != address {
+		return ""
+	}
+	normalized, err := platform.ParseForwardAddress(address, platform.ForwardAddressOptions{AllowHost: true})
+	if err != nil {
+		return ""
+	}
+	if step.allowHost {
+		return normalized
+	}
+	// The port-only form can represent a saved bind only when it uses the default host.
+	_, port, _ := net.SplitHostPort(normalized)
+	defaultBind, _ := platform.ParseForwardAddress(port, platform.ForwardAddressOptions{})
+	if defaultBind == normalized {
+		return port
+	}
+	return ""
+}
+
+func filterTunnelInput(value string, allowHost bool) string {
+	return strings.Map(func(r rune) rune {
+		if validPortInputRune(r, allowHost) {
+			return r
+		}
+		return -1
+	}, value)
+}
+
+func (m *Model) appendTunnelInput(value string) {
+	if step, ok := m.currentTunnelInputStep(); ok {
+		if text := filterTunnelInput(value, step.allowHost); text != "" {
+			m.portInput += text
+			m.err = nil
+		}
+	}
 }
 
 func (m Model) tunnelInputSteps() []tunnelInputStep {
@@ -71,7 +159,7 @@ func (m Model) acceptTunnelInput() (Model, bool) {
 	steps := m.tunnelInputSteps()
 	if m.inputMode+1 < len(steps) {
 		m.inputMode++
-		m.portInput = ""
+		m.fillTunnelInput()
 		return m, false
 	}
 	return m, true

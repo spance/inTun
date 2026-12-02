@@ -16,6 +16,7 @@ type Manager struct {
 	mu       sync.RWMutex
 	executor platform.Executor
 	authCtx  *platform.AuthContext
+	history  *History
 }
 
 func NewManager(authCtx *platform.AuthContext) *Manager {
@@ -37,6 +38,35 @@ func (m *Manager) SetExecutor(exec platform.Executor) {
 	m.mu.Lock()
 	m.executor = exec
 	m.mu.Unlock()
+}
+
+func (m *Manager) SetHistory(history *History) {
+	m.mu.Lock()
+	m.history = history
+	m.mu.Unlock()
+}
+
+// RecentForwards returns the last successful configuration of each mode, newest first.
+func (m *Manager) RecentForwards(name string, cfg platform.SSHConfig) []platform.ForwardSpec {
+	m.mu.RLock()
+	history := m.history
+	m.mu.RUnlock()
+	if history == nil {
+		return nil
+	}
+	return history.recent(name, cfg)
+}
+
+func (m *Manager) rememberReady(t *Tunnel, connectedAt time.Time) {
+	if connectedAt.IsZero() || !t.hasSSHConfig {
+		return
+	}
+	m.mu.RLock()
+	history := m.history
+	m.mu.RUnlock()
+	if history != nil {
+		history.remember(t.name, t.sshConfig, t.forward, connectedAt)
+	}
 }
 
 func (m *Manager) Create(name string, cfg *platform.SSHConfig, tunnelType TunnelType, localPort, remotePort string) (*Tunnel, error) {
@@ -110,11 +140,13 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 		t.setFailure(generation, platform.NewFailure(platform.FailureSSHConnection, "connect", err))
 		return err
 	}
-	if !t.installConnection(generation, conn) {
+	installed, connectedAt := t.installConnection(generation, conn)
+	if !installed {
 		cancel()
 		_ = conn.Stop()
 		return context.Canceled
 	}
+	m.rememberReady(t, connectedAt)
 	return nil
 }
 
@@ -217,7 +249,7 @@ func (m *Manager) Refresh(shouldPing bool, interval time.Duration) {
 	tunnels := append([]*Tunnel(nil), m.tunnels...)
 	m.mu.RUnlock()
 	for _, t := range tunnels {
-		t.CheckStatus()
+		m.rememberReady(t, t.CheckStatus())
 		t.refreshStats(shouldPing, interval)
 	}
 }

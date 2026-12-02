@@ -1,0 +1,162 @@
+package tunnel
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/testutil"
+)
+
+func TestHistoryAcrossInstances(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tunnel-history")
+	first, second := OpenHistory(dir), OpenHistory(dir)
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+
+	cfg := platform.SSHConfig{
+		Host:         "history-host.example.com",
+		User:         "history-user",
+		Port:         "2222",
+		IdentityFile: "identity-file-fixture",
+	}
+	const alias = "history-alias"
+	udp := platform.ForwardSpec{Type: Local, Protocol: UDP, LocalAddr: "5353", RemoteAddr: "53"}
+	tcp := platform.ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "8080", RemoteAddr: "80"}
+	updated := tcp
+	updated.LocalAddr = "9090"
+	start := time.Now()
+	first.remember(alias, cfg, tcp, start)
+	second.remember(alias, cfg, udp, start.Add(time.Second))
+	first.remember(alias, cfg, updated, start.Add(2*time.Second))
+	first.remember(alias, cfg, tcp, start)
+	first.Close()
+	second.Close()
+
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("saved files = %v, err = %v", files, err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, private := range []string{alias, cfg.Host, cfg.User, cfg.IdentityFile} {
+			if strings.Contains(string(data), private) {
+				t.Fatalf("unexpected SSH metadata %q in saved file", private)
+			}
+		}
+		if runtime.GOOS != "windows" {
+			info, err := file.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode&0077 != 0 {
+				t.Fatalf("history file permissions = %o, want no group or other access", mode)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "invalid.json"), []byte("{invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reopened := OpenHistory(dir)
+	t.Cleanup(reopened.Close)
+	if diff := cmp.Diff([]platform.ForwardSpec{updated, udp}, reopened.recent(alias, cfg)); diff != "" {
+		t.Fatalf("reopened history (-want +got):\n%s", diff)
+	}
+}
+
+func TestHistoryScopesToSSHProfile(t *testing.T) {
+	h := OpenHistory("")
+	t.Cleanup(h.Close)
+	cfg := platform.SSHConfig{
+		Host: "example.com", Port: "22", User: "alice",
+		ProxyJumps: []platform.SSHConfig{{Host: "jump.example.com", User: "bob"}},
+	}
+	spec := platform.ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "8080", RemoteAddr: "80"}
+	h.remember("work", cfg, spec, time.Now())
+
+	for _, name := range []string{"alias", "host", "port", "user", "jump", "identity"} {
+		t.Run(name, func(t *testing.T) {
+			alias, profile := "work", cfg
+			switch name {
+			case "alias":
+				alias = "other-work"
+			case "host":
+				profile.Host = "other.example.com"
+			case "port":
+				profile.Port = "2222"
+			case "user":
+				profile.User = "bob"
+			case "jump":
+				profile.ProxyJumps = nil
+			case "identity":
+				profile.IdentityFile = "other-key"
+			}
+			if found := len(h.recent(alias, profile)) == 1; found != (name == "identity") {
+				t.Fatalf("history lookup after changing %s = %v", name, found)
+			}
+		})
+	}
+}
+
+func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
+	exec := testutil.NewMockExecutor()
+	m := newTestManager(exec)
+	t.Cleanup(m.StopAll)
+	history := OpenHistory("")
+	t.Cleanup(history.Close)
+	m.SetHistory(history)
+	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "alice"}
+	const name = "test"
+	create := func(port string) *Tunnel {
+		t.Helper()
+		created, err := m.Create(name, cfg, Local, port, "80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	check := func(want platform.ForwardSpec) {
+		t.Helper()
+		if diff := cmp.Diff([]platform.ForwardSpec{want}, m.RecentForwards(name, *cfg)); diff != "" {
+			t.Fatalf("history (-want +got):\n%s", diff)
+		}
+	}
+	previous := create("8080").ForwardSpec()
+	check(previous)
+
+	var conn *testutil.MockConnection
+	exec.ConnectFn = func(*platform.SSHConfig, platform.ForwardSpec) (*testutil.MockConnection, error) {
+		conn = testutil.NewMockConnection()
+		conn.SetRunning(false)
+		return conn, nil
+	}
+	newer := create("9090")
+	m.Refresh(false, time.Second)
+	check(previous)
+	conn.SetError("SSH_CONNECTION_FAILED: test failure")
+	m.Refresh(false, time.Second)
+	check(previous)
+
+	if err := m.Restart(newer.ID()); err != nil {
+		t.Fatal(err)
+	}
+	conn.SetRunning(true)
+	m.Refresh(false, time.Second)
+	check(newer.ForwardSpec())
+
+	cancelled := create("10100")
+	if err := m.Stop(cancelled.ID()); err != nil {
+		t.Fatal(err)
+	}
+	conn.SetRunning(true)
+	m.Refresh(false, time.Second)
+	check(newer.ForwardSpec())
+}

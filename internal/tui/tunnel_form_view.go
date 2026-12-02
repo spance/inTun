@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/spance/intun/internal/tunnel"
@@ -9,7 +8,8 @@ import (
 
 func (m Model) renderPortInput() string {
 	var b strings.Builder
-	title := "Enter Port Number"
+	width := renderWidth(m.width)
+	title := "Tunnel Ports"
 	if m.selectedProtocol == tunnel.UDP {
 		title += "  UDP"
 	}
@@ -17,15 +17,16 @@ func (m Model) renderPortInput() string {
 	b.WriteString("\n\n")
 
 	if m.inputMode > 0 && m.localPort != "" {
-		b.WriteString(mutedStyle.Render("Local: " + m.localPort))
+		b.WriteString(mutedStyle.Render(truncateMiddle("Local: "+m.localPort, width)))
 		b.WriteString("\n")
 	}
 	if step, ok := m.currentTunnelInputStep(); ok {
-		b.WriteString(fmt.Sprintf("%s: %s", step.label, m.portInput))
+		b.WriteString(truncate(step.label, width))
+		b.WriteString("\n")
+		b.WriteString(truncateMiddle(m.portInput, width-1))
 		b.WriteString(shortcutStyle.Render("_"))
 	}
-	b.WriteString("\n\n")
-	b.WriteString(shortcutStyle.Render("Press Enter to confirm, Esc to cancel"))
+	b.WriteString("\n")
 	return b.String()
 }
 
