@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/testutil"
 	"github.com/spance/intun/internal/tunnel"
@@ -24,27 +24,24 @@ func stripANSI(s string) string {
 }
 
 func newTestModelWithTunnel() Model {
-	return newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type:       tunnel.Local,
-		Protocol:   tunnel.TCP,
+	return newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type:       session.Local,
+		Protocol:   session.TCP,
 		LocalAddr:  "8080",
 		RemoteAddr: "80",
 	}, testutil.NewMockConnection())
 }
 
-func newTestModelWithTunnelSpec(name string, spec platform.ForwardSpec, conn *testutil.MockConnection) Model {
+func newTestModelWithTunnelSpec(name string, spec session.ForwardSpec, conn *testutil.MockConnection) Model {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
-	m := NewModel(hosts, tunnel.NewManager(nil), "v1.0.0")
-	m.width = 120
-	m.height = 30
-
 	mockExec := testutil.NewMockExecutor()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, got platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, got session.ForwardSpec) (*testutil.MockConnection, error) {
 		return conn, nil
 	}
-	m.manager.SetExecutor(mockExec)
+	m := testModelWith(hosts, tunnel.Dependencies{Executor: mockExec})
+	m.width, m.height = 120, 30
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	m.manager.CreateWithProtocol(name, cfg, spec.Type, spec.Protocol, spec.LocalAddr, spec.RemoteAddr)
 
 	return m
@@ -79,9 +76,9 @@ func TestViewContainsShortcuts(t *testing.T) {
 func TestConnectingTunnelCanBeStopped(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetRunning(false)
-	m := newTestModelWithTunnelSpec("connecting", platform.ForwardSpec{
-		Type:       tunnel.Local,
-		Protocol:   tunnel.TCP,
+	m := newTestModelWithTunnelSpec("connecting", session.ForwardSpec{
+		Type:       session.Local,
+		Protocol:   session.TCP,
 		LocalAddr:  "8080",
 		RemoteAddr: "80",
 	}, conn)
@@ -133,17 +130,17 @@ func TestTunnelRouteTextExplainsEndpointDirection(t *testing.T) {
 	}{
 		{
 			name: "local forward",
-			tun:  tunnel.Snapshot{Forward: platform.ForwardSpec{Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "9090", RemoteAddr: "22"}},
+			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "9090", RemoteAddr: "22"}},
 			want: "127.0.0.1:9090 -> REMOTE 127.0.0.1:22",
 		},
 		{
 			name: "remote forward",
-			tun:  tunnel.Snapshot{Forward: platform.ForwardSpec{Type: tunnel.Remote, Protocol: tunnel.TCP, LocalAddr: "127.0.0.1:22", RemoteAddr: "0.0.0.0:9090"}},
+			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Remote, Protocol: session.TCP, LocalAddr: "127.0.0.1:22", RemoteAddr: "0.0.0.0:9090"}},
 			want: "0.0.0.0:9090 -> LOCAL 127.0.0.1:22",
 		},
 		{
 			name: "dynamic forward",
-			tun:  tunnel.Snapshot{Forward: platform.ForwardSpec{Type: tunnel.Dynamic, Protocol: tunnel.TCP, LocalAddr: "1080"}},
+			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "1080"}},
 			want: "127.0.0.1:1080 -> SOCKS5",
 		},
 	}
@@ -168,8 +165,8 @@ func TestRenderTunnelRouteTextHighlightsEndpointLabels(t *testing.T) {
 }
 
 func TestViewDoesNotPrefixHostPortAddressWithExtraColon(t *testing.T) {
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP,
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP,
 		LocalAddr: "127.0.0.1:5555", RemoteAddr: "192.0.2.15:5551",
 	}, testutil.NewMockConnection())
 
@@ -191,8 +188,8 @@ func TestViewDoesNotPrefixHostPortAddressWithExtraColon(t *testing.T) {
 }
 
 func TestViewTableFitsMinimumWidth(t *testing.T) {
-	m := newTestModelWithTunnelSpec("very-long-production-tunnel-name-that-needs-truncation", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP,
+	m := newTestModelWithTunnelSpec("very-long-production-tunnel-name-that-needs-truncation", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP,
 		LocalAddr: "127.0.0.1:555555555555", RemoteAddr: "192.0.2.15:555155555555",
 	}, testutil.NewMockConnection())
 	m.width = 80
@@ -210,7 +207,7 @@ func TestViewTableFitsMinimumWidth(t *testing.T) {
 
 func TestViewNoTunnelsMessage(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com"}}
-	m := NewModel(hosts, tunnel.NewManager(nil), "v1.0.0")
+	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), NewAuthPromptQueue(), "v1.0.0")
 	m.width = 100
 	m.height = 30
 
@@ -240,8 +237,8 @@ func TestViewDisplaysModelError(t *testing.T) {
 func TestViewTunnelStatus(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetStats(1024, 2048)
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 	m.manager.Refresh(false, time.Second)
 	output := m.View().Content
@@ -258,8 +255,8 @@ func TestViewTunnelStatus(t *testing.T) {
 func TestViewErrorState(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetError("SSH_CONNECTION_FAILED: connection refused")
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 
 	output := m.View().Content
@@ -276,8 +273,8 @@ func TestViewErrorState(t *testing.T) {
 func TestViewHostKeyError(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetError("HOST_KEY_NOT_CACHED: unknown host")
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 
 	output := m.View().Content
@@ -291,8 +288,8 @@ func TestViewHostKeyError(t *testing.T) {
 func TestViewAuthError(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetError("SSH_AUTH_FAILED: no valid key")
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 
 	output := m.View().Content
@@ -309,8 +306,8 @@ func TestViewAuthError(t *testing.T) {
 func TestViewConnectionLostShowsDetail(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetError("SSH_CONNECTION_LOST: EOF")
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 
 	output := m.View().Content
@@ -345,7 +342,7 @@ func TestViewHostSelectScreen(t *testing.T) {
 		{Name: "host1", Hostname: "host1.com", User: "user1"},
 		{Name: "host2", Hostname: "host2.com", User: "user2"},
 	}
-	m := NewModel(hosts, tunnel.NewManager(nil), "v1.0.0")
+	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), NewAuthPromptQueue(), "v1.0.0")
 	m.width = 100
 	m.height = 30
 	m.screen = ScreenSelectHost
@@ -389,13 +386,13 @@ func TestViewTypeSelectScreen(t *testing.T) {
 }
 
 func TestUDPTypeLabelIncludesProtocol(t *testing.T) {
-	if got := tunnelTypeLabel(tunnel.Local, tunnel.UDP); got != "UDP LOCAL" {
+	if got := tunnelTypeLabel(session.Local, session.UDP); got != "UDP LOCAL" {
 		t.Fatalf("UDP type label = %q, want UDP LOCAL", got)
 	}
-	if got := tunnelTypeLabel(tunnel.Local, tunnel.TCP); got != "LOCAL" {
+	if got := tunnelTypeLabel(session.Local, session.TCP); got != "LOCAL" {
 		t.Fatalf("TCP type label = %q, want LOCAL", got)
 	}
-	if got := tunnelTypeLabel(tunnel.Remote, tunnel.UDP); got != "UDP REMOTE" {
+	if got := tunnelTypeLabel(session.Remote, session.UDP); got != "UDP REMOTE" {
 		t.Fatalf("remote UDP type label = %q, want UDP REMOTE", got)
 	}
 }
@@ -403,9 +400,9 @@ func TestUDPTypeLabelIncludesProtocol(t *testing.T) {
 func TestViewRendersLocalUDPRouteAndRelayHint(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetError("UDP_RELAY_FAILED: executable file not found")
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type:       tunnel.Local,
-		Protocol:   tunnel.UDP,
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type:       session.Local,
+		Protocol:   session.UDP,
 		LocalAddr:  "127.0.0.1:5353",
 		RemoteAddr: "127.0.0.1:53",
 	}, conn)
@@ -433,9 +430,9 @@ func TestViewRendersLocalUDPRouteAndRelayHint(t *testing.T) {
 }
 
 func TestViewRendersRemoteUDPDirection(t *testing.T) {
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type:       tunnel.Remote,
-		Protocol:   tunnel.UDP,
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type:       session.Remote,
+		Protocol:   session.UDP,
 		LocalAddr:  "127.0.0.1:53",
 		RemoteAddr: "0.0.0.0:5353",
 	}, testutil.NewMockConnection())
@@ -453,9 +450,9 @@ func TestViewPromptModeHostKey(t *testing.T) {
 	normal := stripANSI(m.View().Content)
 	m.promptMode = true
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
-		Type:        platform.AuthRequestHostKey,
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
+		Type:        session.AuthRequestHostKey,
 		Host:        "test@example.com",
 		Fingerprint: "SHA256:abc123",
 		Response:    respChan,
@@ -488,9 +485,9 @@ func TestViewPromptModePassword(t *testing.T) {
 	m.promptMode = true
 	m.promptInput = "testpassword"
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
-		Type:       platform.AuthRequestPassword,
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
+		Type:       session.AuthRequestPassword,
 		Host:       "user@example.com",
 		RetryCount: 1,
 		Response:   respChan,
@@ -520,9 +517,9 @@ func TestViewPromptOverlayFitsMinimumWidth(t *testing.T) {
 	m.promptMode = true
 	m.promptInput = strings.Repeat("x", 120)
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
-		Type:       platform.AuthRequestPassword,
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
+		Type:       session.AuthRequestPassword,
 		Host:       "very-long-user-name@very-long-host-name.example.com",
 		RetryCount: 1,
 		Response:   respChan,
@@ -665,8 +662,8 @@ func lineIndex(s, needle string) int {
 
 func TestViewDynamicTunnel(t *testing.T) {
 	m := newTestModelWithTunnel()
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("socks-proxy", cfg, tunnel.Dynamic, "1080", "")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	m.manager.Create("socks-proxy", cfg, session.Dynamic, "1080", "")
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -688,8 +685,8 @@ func TestANSIStylesPresent(t *testing.T) {
 
 func TestViewSelectedTunnel(t *testing.T) {
 	m := newTestModelWithTunnel()
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("second-tunnel", cfg, tunnel.Local, "9090", "90")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	m.manager.Create("second-tunnel", cfg, session.Local, "9090", "90")
 
 	m.selectedIndex = 1
 	output := m.View().Content
@@ -703,8 +700,8 @@ func TestViewSelectedTunnel(t *testing.T) {
 func TestViewLatencyDisplay(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetPing(45 * time.Millisecond)
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 	m.manager.Refresh(true, time.Second)
 	output := m.View().Content
@@ -912,8 +909,8 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 
 	errorConn := testutil.NewMockConnection()
 	errorConn.SetError("SSH_CONNECTION_FAILED: refused")
-	m = newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m = newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, errorConn)
 	errored := stripANSI(m.renderShortcuts())
 	if !strings.Contains(errored, "Reconnect") {
@@ -1055,8 +1052,8 @@ func TestRenderTunnelSummaryFitsWidth(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetStats(1024, 2048)
 	conn.SetPing(50 * time.Millisecond)
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 	m.manager.Refresh(true, time.Second)
 
@@ -1082,8 +1079,8 @@ func TestRenderTunnelFlowLineSuspendsWhenNotRunning(t *testing.T) {
 func TestViewConnectingTunnel(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetRunning(false)
-	m := newTestModelWithTunnelSpec("test-tunnel", platform.ForwardSpec{
-		Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "8080", RemoteAddr: "80",
+	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
+		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
 
 	output := m.View().Content

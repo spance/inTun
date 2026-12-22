@@ -3,14 +3,14 @@ package tui
 import (
 	"strings"
 
-	"github.com/spance/intun/internal/tunnel"
+	"github.com/spance/intun/internal/session"
 )
 
 func (m Model) renderPortInput() string {
 	var b strings.Builder
 	width := renderWidth(m.width)
 	title := "Tunnel Ports"
-	if m.selectedProtocol == tunnel.UDP {
+	if m.selectedProtocol == session.UDP {
 		title += "  UDP"
 	}
 	b.WriteString(headerStyle.Render(title))
@@ -32,11 +32,11 @@ func (m Model) renderPortInput() string {
 
 func tunnelTypeItems() []typeItem {
 	return []typeItem{
-		{name: "Local TCP (-L)", desc: "Forward a local TCP port to the remote host", t: tunnel.Local, p: tunnel.TCP},
-		{name: "Local UDP", desc: "Relay local UDP datagrams through the remote intun agent", t: tunnel.Local, p: tunnel.UDP},
-		{name: "Remote TCP (-R)", desc: "Forward a remote TCP port to this machine", t: tunnel.Remote, p: tunnel.TCP},
-		{name: "Remote UDP", desc: "Expose a remote UDP port and relay it to this machine", t: tunnel.Remote, p: tunnel.UDP},
-		{name: "Dynamic TCP (-D)", desc: "SOCKS5 TCP proxy on a local port", t: tunnel.Dynamic, p: tunnel.TCP},
+		{name: "Local TCP (-L)", desc: "Forward a local TCP port to the remote host", t: session.Local, p: session.TCP},
+		{name: "Local UDP", desc: "Relay local UDP datagrams through the remote intun agent", t: session.Local, p: session.UDP},
+		{name: "Remote TCP (-R)", desc: "Forward a remote TCP port to this machine", t: session.Remote, p: session.TCP},
+		{name: "Remote UDP", desc: "Expose a remote UDP port and relay it to this machine", t: session.Remote, p: session.UDP},
+		{name: "Dynamic TCP (-D)", desc: "SOCKS5 TCP proxy on a local port", t: session.Dynamic, p: session.TCP},
 	}
 }
 

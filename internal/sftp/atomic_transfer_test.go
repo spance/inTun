@@ -16,7 +16,7 @@ func TestDownloadRequiresOverwriteConfirmationAndCommitsAtomically(t *testing.T)
 	remote := newFakeRemoteFS(map[string]fakeRemoteEntry{
 		"/remote/file.txt": fakeRemoteFile("new-content"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	target := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(target, []byte("old-content"), 0600); err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestUploadRequiresOverwriteConfirmationAndAtomicRemoteReplace(t *testing.T)
 		"/remote":          fakeRemoteDir(),
 		"/remote/file.txt": fakeRemoteFile("old-content"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	source := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(source, []byte("new-content"), 0600); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestUploadRefusesUnsafeRemoteOverwriteWithoutPosixRename(t *testing.T) {
 		"/remote/file.txt": fakeRemoteFile("old-content"),
 	})
 	remote.posixRename = false
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	source := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(source, []byte("new-content"), 0600); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestExecuteSyncPlanDoesNotTraverseRemoteTreeAgain(t *testing.T) {
 		"/remote":          fakeRemoteDir(),
 		"/remote/file.txt": fakeRemoteFile("content"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	plan, err := client.PlanDownloadDir(context.Background(), "/remote", filepath.Join(t.TempDir(), "download"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestExecuteSyncPlanOnlyOverwritesTargetsApprovedByPlan(t *testing.T) {
 		"/remote/a.txt": fakeRemoteFile("new-a"),
 		"/remote/b.txt": fakeRemoteFile("new-b"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	localDir := t.TempDir()
 	aPath := filepath.Join(localDir, "a.txt")
 	bPath := filepath.Join(localDir, "b.txt")
@@ -163,7 +163,7 @@ func TestInstallLocalFileNeverReplacesExistingTarget(t *testing.T) {
 
 func TestCloseInterruptsBlockedOperation(t *testing.T) {
 	remote := newBlockingRemoteFS()
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	target := filepath.Join(t.TempDir(), "target")
 	downloadDone := make(chan error, 1)
 	go func() {
@@ -203,6 +203,8 @@ type blockingRemoteFS struct {
 func newBlockingRemoteFS() *blockingRemoteFS {
 	return &blockingRemoteFS{openStarted: make(chan struct{}), closed: make(chan struct{})}
 }
+
+func (f *blockingRemoteFS) Getwd() (string, error) { return "/", nil }
 
 func (f *blockingRemoteFS) Close() error {
 	f.closeOnce.Do(func() { close(f.closed) })

@@ -11,6 +11,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/spance/intun/internal/session"
 )
 
 type KnownHosts struct {
@@ -44,7 +46,7 @@ func NewKnownHosts() (*KnownHosts, error) {
 	return &KnownHosts{path: path, callback: callback}, nil
 }
 
-func (k *KnownHosts) VerifyHostKey(ctx *AuthContext, id int, host string, port string, key ssh.PublicKey) error {
+func (k *KnownHosts) VerifyHostKey(ctx *session.AuthContext, id int, host string, port string, key ssh.PublicKey) error {
 	if port == "" {
 		port = "22"
 	}
@@ -78,26 +80,26 @@ func (k *KnownHosts) VerifyHostKey(ctx *AuthContext, id int, host string, port s
 	return k.handleUnknownHost(ctx, id, hostWithPort, key)
 }
 
-func (k *KnownHosts) handleUnknownHost(ctx *AuthContext, id int, hostname string, key ssh.PublicKey) error {
+func (k *KnownHosts) handleUnknownHost(ctx *session.AuthContext, id int, hostname string, key ssh.PublicKey) error {
 	fingerprint := ssh.FingerprintSHA256(key)
 
 	if hostname == "" {
 		hostname = "unknown"
 	}
 
-	req := AuthRequest{
+	req := session.AuthRequest{
 		ID:          id,
-		Type:        AuthRequestHostKey,
+		Type:        session.AuthRequestHostKey,
 		Host:        hostname,
 		Fingerprint: fingerprint,
-		Response:    make(chan AuthResponse, 1),
+		Response:    make(chan session.AuthResponse, 1),
 	}
 
 	timeout := ctx.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
-	cancelCtx := ctx.cancellationContext()
+	cancelCtx := ctx.Context()
 
 	select {
 	case ctx.RequestChan <- req:

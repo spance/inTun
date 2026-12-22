@@ -7,12 +7,11 @@ import (
 	"os"
 	"sync"
 	"time"
-
-	sftp "github.com/pkg/sftp"
 )
 
-type remoteFileSystem interface {
+type RemoteFS interface {
 	io.Closer
+	Getwd() (string, error)
 	Rename(oldPath, newPath string) error
 	Open(path string) (io.ReadCloser, error)
 	Create(path string) (io.WriteCloser, error)
@@ -24,52 +23,8 @@ type remoteFileSystem interface {
 	HasExtension(name string) (string, bool)
 }
 
-type sftpRemoteFS struct {
-	client *sftp.Client
-}
-
-func (fs sftpRemoteFS) Close() error {
-	return fs.client.Close()
-}
-
-func (fs sftpRemoteFS) Rename(oldPath, newPath string) error {
-	return fs.client.Rename(oldPath, newPath)
-}
-
-func (fs sftpRemoteFS) Open(path string) (io.ReadCloser, error) {
-	return fs.client.Open(path)
-}
-
-func (fs sftpRemoteFS) Create(path string) (io.WriteCloser, error) {
-	return fs.client.Create(path)
-}
-
-func (fs sftpRemoteFS) Remove(path string) error {
-	return fs.client.Remove(path)
-}
-
-func (fs sftpRemoteFS) MkdirAll(path string) error {
-	return fs.client.MkdirAll(path)
-}
-
-func (fs sftpRemoteFS) Lstat(path string) (os.FileInfo, error) {
-	return fs.client.Lstat(path)
-}
-
-func (fs sftpRemoteFS) ReadDirContext(ctx context.Context, path string) ([]os.FileInfo, error) {
-	return fs.client.ReadDirContext(ctx, path)
-}
-
-func (fs sftpRemoteFS) PosixRename(oldPath, newPath string) error {
-	return fs.client.PosixRename(oldPath, newPath)
-}
-
-func (fs sftpRemoteFS) HasExtension(name string) (string, bool) {
-	return fs.client.HasExtension(name)
-}
-
 type Client struct {
-	client    remoteFileSystem
+	client    RemoteFS
 	initOnce  sync.Once
 	op        chan struct{}
 	stateMu   sync.RWMutex
@@ -79,14 +34,7 @@ type Client struct {
 	closeErr  error
 }
 
-func NewClient(c *sftp.Client) *Client {
-	if c == nil {
-		return newClientWithFS(nil)
-	}
-	return newClientWithFS(sftpRemoteFS{client: c})
-}
-
-func newClientWithFS(fs remoteFileSystem) *Client {
+func NewClient(fs RemoteFS) *Client {
 	client := &Client{client: fs}
 	client.initialize()
 	return client
@@ -144,7 +92,7 @@ func (s *Client) initialize() {
 	})
 }
 
-func (s *Client) beginOperation(ctx context.Context) (remoteFileSystem, func(), error) {
+func (s *Client) beginOperation(ctx context.Context) (RemoteFS, func(), error) {
 	s.initialize()
 	if err := checkCanceled(ctx); err != nil {
 		return nil, nil, err

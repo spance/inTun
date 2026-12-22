@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pkgsftp "github.com/pkg/sftp"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/udprelay"
 	"golang.org/x/crypto/ssh"
 )
@@ -60,12 +61,12 @@ func startSSHServerWithConfig(t *testing.T, root string, config *ssh.ServerConfi
 	return server
 }
 
-func (s *testSSHServer) config() *SSHConfig {
+func (s *testSSHServer) config() *session.SSHConfig {
 	host, port, err := net.SplitHostPort(s.listener.Addr().String())
 	if err != nil {
 		panic(err)
 	}
-	return &SSHConfig{
+	return &session.SSHConfig{
 		Host: host,
 		Port: port,
 		User: "testuser",

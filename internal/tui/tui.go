@@ -6,12 +6,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
-type AuthRequest = platform.AuthRequest
-type AuthResponse = platform.AuthResponse
+type AuthRequest = session.AuthRequest
+type AuthResponse = session.AuthResponse
 
 const (
 	minTermWidth   = 32
@@ -89,16 +89,8 @@ type authRequestMsg struct {
 	request AuthRequest
 }
 
-func NewModel(hosts []config.Host, manager *tunnel.Manager, version string) Model {
-	authQueue := NewAuthPromptQueue()
+func NewModel(hosts []config.Host, manager *tunnel.Manager, authQueue *AuthPromptQueue, version string) Model {
 	cancelCtx, cancelFunc := context.WithCancel(context.Background())
-	authCtx := &platform.AuthContext{
-		RequestChan:    authQueue.RequestChan(),
-		Cancel:         cancelCtx,
-		CancelRequests: authQueue.CancelAll,
-		Timeout:        30 * time.Second,
-	}
-	manager.SetAuthContext(authCtx)
 
 	return Model{
 		manager: manager,
@@ -119,7 +111,6 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, version string) Mode
 		},
 		authState: authState{authQueue: authQueue},
 		runtimeState: runtimeState{
-			authCtx:    authCtx,
 			cancelCtx:  cancelCtx,
 			cancelFunc: cancelFunc,
 		},
@@ -130,8 +121,8 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, version string) Mode
 type typeItem struct {
 	name string
 	desc string
-	t    tunnel.TunnelType
-	p    tunnel.NetworkProtocol
+	t    session.TunnelType
+	p    session.NetworkProtocol
 }
 
 func (m Model) Init() tea.Cmd {

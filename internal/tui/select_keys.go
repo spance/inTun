@@ -4,7 +4,6 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/spance/intun/internal/platform"
 )
 
 func (m Model) handleHostSelectKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -117,30 +116,6 @@ func (m Model) handleTypeSelectKeys(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) buildSSHConfig() *platform.SSHConfig {
-	cfg := &platform.SSHConfig{
-		Host:           m.selectedHost.Hostname,
-		Port:           m.selectedHost.Port,
-		User:           m.selectedHost.User,
-		IdentityFile:   m.selectedHost.IdentityFile,
-		IdentityFiles:  append([]string(nil), m.selectedHost.IdentityFiles...),
-		IdentityAgent:  m.selectedHost.IdentityAgent,
-		IdentitiesOnly: m.selectedHost.IdentitiesOnly,
-	}
-	for _, jump := range m.selectedHost.JumpHosts {
-		cfg.ProxyJumps = append(cfg.ProxyJumps, platform.SSHConfig{
-			Host:           jump.Hostname,
-			Port:           jump.Port,
-			User:           jump.User,
-			IdentityFile:   jump.IdentityFile,
-			IdentityFiles:  append([]string(nil), jump.IdentityFiles...),
-			IdentityAgent:  jump.IdentityAgent,
-			IdentitiesOnly: jump.IdentitiesOnly,
-		})
-	}
-	return cfg
-}
-
 func (m Model) handlePortInputKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
@@ -170,5 +145,6 @@ func (m Model) handlePortInputKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) createSelectedTunnel(localAddr, remoteAddr string) {
-	m.manager.CreateWithProtocol(m.selectedHost.Name, m.buildSSHConfig(), m.selectedType, m.selectedProtocol, localAddr, remoteAddr)
+	cfg := m.selectedHost.SSHConfig()
+	_, m.err = m.manager.CreateWithProtocol(m.selectedHost.Name, &cfg, m.selectedType, m.selectedProtocol, localAddr, remoteAddr)
 }

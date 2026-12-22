@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 func BenchmarkTunnelView(b *testing.B) {
@@ -13,9 +13,9 @@ func BenchmarkTunnelView(b *testing.B) {
 			m := newTestModel(nil)
 			defer m.Close()
 			m.width, m.height = 120, 32
-			cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "test"}
+			cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "test"}
 			for i := range n {
-				if _, err := m.manager.Create("example", cfg, platform.Local, "127.0.0.1:0", "127.0.0.1:22"); err != nil {
+				if _, err := m.manager.Create("example", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22"); err != nil {
 					b.Fatal(err)
 				}
 				m.selectedIndex = i

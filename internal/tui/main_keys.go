@@ -2,7 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -20,7 +20,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y":
 		if len(tunnels) > 0 && m.selectedIndex < len(tunnels) {
 			t := tunnels[m.selectedIndex]
-			if t.Status == tunnel.StatusError && t.Failure != nil && t.Failure.Code == platform.FailureHostKeyNotCached {
+			if t.Status == tunnel.StatusError && t.Failure != nil && t.Failure.Code == session.FailureHostKeyNotCached {
 				m.manager.Restart(t.ID)
 			}
 		}

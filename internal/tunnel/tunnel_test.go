@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/testutil"
 )
 
@@ -34,13 +35,13 @@ func TestStatusString(t *testing.T) {
 
 func TestTunnelTypeString(t *testing.T) {
 	tests := []struct {
-		tt   TunnelType
+		tt   session.TunnelType
 		want string
 	}{
-		{Local, "Local"},
-		{Remote, "Remote"},
-		{Dynamic, "Dynamic"},
-		{TunnelType(99), "Unknown"},
+		{session.Local, "Local"},
+		{session.Remote, "Remote"},
+		{session.Dynamic, "Dynamic"},
+		{session.TunnelType(99), "Unknown"},
 	}
 	for _, tt := range tests {
 		if got := tt.tt.String(); got != tt.want {
@@ -49,25 +50,21 @@ func TestTunnelTypeString(t *testing.T) {
 	}
 }
 
-func newTestManager(executor platform.Executor) *Manager {
-	m := NewManager(nil)
-	m.mu.Lock()
-	m.executor = executor
-	m.mu.Unlock()
-	return m
+func newTestManager(executor session.Executor) *Manager {
+	return NewManager(Dependencies{Executor: executor})
 }
 
 func TestManagerCreate(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{
+	cfg := &session.SSHConfig{
 		Host: "example.com",
 		Port: "22",
 		User: "testuser",
 	}
 
-	tunnel, err := m.Create("test-tunnel", cfg, Local, "8080", "80")
+	tunnel, err := m.Create("test-tunnel", cfg, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatalf("Create failed: %v", err)
 	}
@@ -92,9 +89,9 @@ func TestManagerCreateError(t *testing.T) {
 	mockExec.ConnectErr = testutil.ErrConnectFailed
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{Host: "example.com"}
+	cfg := &session.SSHConfig{Host: "example.com"}
 
-	tunnel, err := m.Create("test", cfg, Local, "8080", "80")
+	tunnel, err := m.Create("test", cfg, session.Local, "8080", "80")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -112,40 +109,40 @@ func TestManagerCreateKeepsAsyncConnectionConnectingUntilReady(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetRunning(false)
 	mockExec := testutil.NewMockExecutor()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return conn, nil
 	}
 	m := newTestManager(mockExec)
 
-	tun, err := m.Create("slow", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+	tun, err := m.Create("slow", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatalf("Create returned error for in-progress connection: %v", err)
 	}
-	if tun.GetStatus() != StatusConnecting {
-		t.Fatalf("initial status = %v, want Connecting", tun.GetStatus())
+	if tun.Snapshot().Status != StatusConnecting {
+		t.Fatalf("initial status = %v, want Connecting", tun.Snapshot().Status)
 	}
 
 	conn.SetRunning(true)
 	tun.CheckStatus()
 
-	if tun.GetStatus() != StatusRunning {
-		t.Fatalf("ready status = %v, want Running", tun.GetStatus())
+	if tun.Snapshot().Status != StatusRunning {
+		t.Fatalf("ready status = %v, want Running", tun.Snapshot().Status)
 	}
 }
 
 func TestManagerCreateWithProtocolPassesForwardSpec(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
-	var captured platform.ForwardSpec
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	var captured session.ForwardSpec
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		captured = spec
 		return testutil.NewMockConnection(), nil
 	}
 	m := newTestManager(mockExec)
-	tun, err := m.CreateWithProtocol("udp", &platform.SSHConfig{Host: "example.com"}, Local, UDP, "127.0.0.1:5353", "127.0.0.1:53")
+	tun, err := m.CreateWithProtocol("udp", &session.SSHConfig{Host: "example.com"}, session.Local, session.UDP, "127.0.0.1:5353", "127.0.0.1:53")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tun.ForwardSpec().Protocol != UDP || captured.Type != platform.Local || captured.Protocol != platform.UDP || captured.LocalAddr != "127.0.0.1:5353" || captured.RemoteAddr != "127.0.0.1:53" {
+	if tun.ForwardSpec().Protocol != session.UDP || captured.Type != session.Local || captured.Protocol != session.UDP || captured.LocalAddr != "127.0.0.1:5353" || captured.RemoteAddr != "127.0.0.1:53" {
 		t.Fatalf("captured forward = %#v, tunnel protocol = %s", captured, tun.ForwardSpec().Protocol)
 	}
 }
@@ -154,12 +151,12 @@ func TestManagerCreateAsyncConnectionFailureBecomesError(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetRunning(false)
 	mockExec := testutil.NewMockExecutor()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return conn, nil
 	}
 	m := newTestManager(mockExec)
 
-	tun, err := m.Create("slow-fail", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+	tun, err := m.Create("slow-fail", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatalf("Create returned error for in-progress connection: %v", err)
 	}
@@ -167,11 +164,11 @@ func TestManagerCreateAsyncConnectionFailureBecomesError(t *testing.T) {
 	conn.SetError("SSH_CONNECTION_FAILED: timeout")
 	tun.CheckStatus()
 
-	if tun.GetStatus() != StatusError {
-		t.Fatalf("failed status = %v, want Error", tun.GetStatus())
+	if tun.Snapshot().Status != StatusError {
+		t.Fatalf("failed status = %v, want Error", tun.Snapshot().Status)
 	}
-	if !strings.Contains(tun.GetError(), "timeout") {
-		t.Fatalf("error = %q, want timeout", tun.GetError())
+	if !strings.Contains(tun.Snapshot().Error, "timeout") {
+		t.Fatalf("error = %q, want timeout", tun.Snapshot().Error)
 	}
 }
 
@@ -179,11 +176,11 @@ func TestManagerList(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{Host: "host1"}
-	m.Create("t1", cfg, Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "host1"}
+	m.Create("t1", cfg, session.Local, "8080", "80")
 
-	cfg2 := &platform.SSHConfig{Host: "host2"}
-	m.Create("t2", cfg2, Remote, "9090", "90")
+	cfg2 := &session.SSHConfig{Host: "host2"}
+	m.Create("t2", cfg2, session.Remote, "9090", "90")
 
 	list := m.List()
 	if len(list) != 2 {
@@ -195,23 +192,23 @@ func TestManagerStop(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com"}
+	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	err := m.Stop(tunnel.ID())
 	if err != nil {
 		t.Fatalf("Stop failed: %v", err)
 	}
 
-	if tunnel.GetStatus() != StatusStopped {
-		t.Errorf("tunnel.Status = %v, want %v", tunnel.GetStatus(), StatusStopped)
+	if tunnel.Snapshot().Status != StatusStopped {
+		t.Errorf("tunnel.Status = %v, want %v", tunnel.Snapshot().Status, StatusStopped)
 	}
 }
 
 func TestStopAndRestartCaptureFinalConnectionTotals(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
-	tun, err := m.Create("test", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +241,11 @@ func TestStopCapturesBytesProducedUntilConnectionCloses(t *testing.T) {
 		conn.SetStats(125, 250)
 	}
 	exec := testutil.NewMockExecutor()
-	exec.ConnectFn = func(*platform.SSHConfig, platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectFn = func(*session.SSHConfig, session.ForwardSpec) (*testutil.MockConnection, error) {
 		return conn, nil
 	}
 	m := newTestManager(exec)
-	tun, err := m.Create("test", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +261,7 @@ func TestStopCapturesBytesProducedUntilConnectionCloses(t *testing.T) {
 }
 
 func TestManagerStopNotFound(t *testing.T) {
-	m := NewManager(nil)
+	m := NewManager(Dependencies{})
 
 	err := m.Stop(999)
 	if err == nil {
@@ -276,8 +273,8 @@ func TestManagerDelete(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com"}
+	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	err := m.Delete(tunnel.ID())
 	if err != nil {
@@ -293,8 +290,8 @@ func TestManagerRestart(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
 
-	cfg := &platform.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com"}
+	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	m.Stop(tunnel.ID())
 
@@ -303,8 +300,8 @@ func TestManagerRestart(t *testing.T) {
 		t.Fatalf("Restart failed: %v", err)
 	}
 
-	if tunnel.GetStatus() != StatusRunning {
-		t.Errorf("tunnel.Status = %v after restart, want %v", tunnel.GetStatus(), StatusRunning)
+	if tunnel.Snapshot().Status != StatusRunning {
+		t.Errorf("tunnel.Status = %v after restart, want %v", tunnel.Snapshot().Status, StatusRunning)
 	}
 
 	if mockExec.GetCallCount() != 2 {
@@ -345,7 +342,7 @@ func TestTunnelCheckStatusDetectsConnectionFailure(t *testing.T) {
 	}
 
 	tun.CheckStatus()
-	if tun.GetStatus() != StatusRunning {
+	if tun.Snapshot().Status != StatusRunning {
 		t.Errorf("Status should remain Running when connection is running")
 	}
 
@@ -353,10 +350,10 @@ func TestTunnelCheckStatusDetectsConnectionFailure(t *testing.T) {
 
 	tun.CheckStatus()
 
-	if tun.GetStatus() != StatusError {
-		t.Errorf("Status = %v after connection error, want %v", tun.GetStatus(), StatusError)
+	if tun.Snapshot().Status != StatusError {
+		t.Errorf("Status = %v after connection error, want %v", tun.Snapshot().Status, StatusError)
 	}
-	if tun.GetError() == "" {
+	if tun.Snapshot().Error == "" {
 		t.Error("Error should be set")
 	}
 }
@@ -370,15 +367,15 @@ func TestTunnelCheckStatus(t *testing.T) {
 	}
 
 	tun.CheckStatus()
-	if tun.GetStatus() != StatusRunning {
+	if tun.Snapshot().Status != StatusRunning {
 		t.Errorf("Status should remain Running when connection is running")
 	}
 
 	mockConn.SetRunning(false)
 	tun.CheckStatus()
 
-	if tun.GetStatus() != StatusError {
-		t.Errorf("Status = %v after connection stopped, want %v", tun.GetStatus(), StatusError)
+	if tun.Snapshot().Status != StatusError {
+		t.Errorf("Status = %v after connection stopped, want %v", tun.Snapshot().Status, StatusError)
 	}
 }
 
@@ -386,14 +383,14 @@ func TestTunnelGetStatusAndError(t *testing.T) {
 	tun := &Tunnel{
 		id:      1,
 		status:  StatusError,
-		failure: &platform.Failure{Code: platform.FailureUnknown, Detail: "test error"},
+		failure: &session.Failure{Code: session.FailureUnknown, Detail: "test error"},
 	}
 
-	if diff := cmp.Diff(tun.GetStatus(), StatusError); diff != "" {
+	if diff := cmp.Diff(tun.Snapshot().Status, StatusError); diff != "" {
 		t.Errorf("GetStatus() mismatch (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(tun.GetError(), "test error"); diff != "" {
+	if diff := cmp.Diff(tun.Snapshot().Error, "test error"); diff != "" {
 		t.Errorf("GetError() mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -401,13 +398,13 @@ func TestTunnelGetStatusAndError(t *testing.T) {
 func TestManagerGetReturnsMatchingTunnel(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
-	cfg := &platform.SSHConfig{Host: "example.com"}
+	cfg := &session.SSHConfig{Host: "example.com"}
 
-	first, err := m.Create("first", cfg, Local, "8080", "80")
+	first, err := m.Create("first", cfg, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := m.Create("second", cfg, Remote, "9090", "90")
+	second, err := m.Create("second", cfg, session.Remote, "9090", "90")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +423,7 @@ func TestManagerGetReturnsMatchingTunnel(t *testing.T) {
 func TestTunnelGetSnapshotReturnsAtomicStats(t *testing.T) {
 	tun := &Tunnel{uploadBytes: 123, downloadBytes: 456}
 
-	got := tun.GetSnapshot()
+	got := tun.Snapshot()
 	if got.UploadBytes != 123 || got.DownloadBytes != 456 {
 		t.Fatalf("GetSnapshot = %#v, want upload 123 download 456", got)
 	}
@@ -434,11 +431,11 @@ func TestTunnelGetSnapshotReturnsAtomicStats(t *testing.T) {
 
 type testSFTPConnection struct {
 	*testutil.MockConnection
-	client interface{}
+	client sftp.RemoteFS
 	err    error
 }
 
-func (c *testSFTPConnection) NewSFTPClient() (interface{}, error) {
+func (c *testSFTPConnection) NewSFTPClient() (sftp.RemoteFS, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -446,7 +443,7 @@ func (c *testSFTPConnection) NewSFTPClient() (interface{}, error) {
 }
 
 func TestManagerGetSFTPClient(t *testing.T) {
-	wantClient := struct{ name string }{name: "sftp"}
+	wantClient := &struct{ sftp.RemoteFS }{}
 	conn := &testSFTPConnection{MockConnection: testutil.NewMockConnection(), client: wantClient}
 	m := newTestManager(testutil.NewMockExecutor())
 	m.tunnels = append(m.tunnels, &Tunnel{id: 1, status: StatusRunning, conn: conn})
@@ -488,15 +485,13 @@ func TestManagerGetSFTPClientRejectsInvalidStates(t *testing.T) {
 	}
 }
 
-func TestManagerSettersAffectCreate(t *testing.T) {
-	authCtx := &platform.AuthContext{}
+func TestManagerUsesInjectedExecutor(t *testing.T) {
+	authCtx := &session.AuthContext{}
 	mockExec := testutil.NewMockExecutor()
-	m := NewManager(nil)
-	m.SetAuthContext(authCtx)
-	m.SetExecutor(mockExec)
+	m := NewManager(Dependencies{Executor: mockExec, Auth: authCtx})
 
-	cfg := &platform.SSHConfig{Host: "example.com"}
-	if _, err := m.Create("test", cfg, Local, "8080", "80"); err != nil {
+	cfg := &session.SSHConfig{Host: "example.com"}
+	if _, err := m.Create("test", cfg, session.Local, "8080", "80"); err != nil {
 		t.Fatal(err)
 	}
 	if mockExec.GetCallCount() != 1 {
@@ -509,7 +504,7 @@ func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 	release := make(chan struct{})
 	conn := testutil.NewMockConnection()
 	exec := testutil.NewMockExecutor()
-	exec.ConnectContextFn = func(ctx *platform.AuthContext, cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		close(started)
 		<-release
 		return conn, nil
@@ -518,7 +513,7 @@ func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("late", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+		_, err := m.Create("late", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 		createDone <- err
 	}()
 	<-started
@@ -540,7 +535,7 @@ func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 func TestDeletedTunnelCannotBeStartedThroughStaleReference(t *testing.T) {
 	exec := testutil.NewMockExecutor()
 	m := newTestManager(exec)
-	tun, err := m.Create("deleted", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+	tun, err := m.Create("deleted", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +558,7 @@ func TestRestartSupersedesBlockedConnectionGeneration(t *testing.T) {
 	secondConn := testutil.NewMockConnection()
 	exec := testutil.NewMockExecutor()
 	var call atomic.Int32
-	exec.ConnectContextFn = func(ctx *platform.AuthContext, cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		if call.Add(1) == 1 {
 			close(firstStarted)
 			<-releaseFirst
@@ -575,7 +570,7 @@ func TestRestartSupersedesBlockedConnectionGeneration(t *testing.T) {
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("restart", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+		_, err := m.Create("restart", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 		createDone <- err
 	}()
 	<-firstStarted
@@ -602,25 +597,24 @@ func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
 	cancelledRequests := make(chan int, 2)
-	authCtx := &platform.AuthContext{
+	authCtx := &session.AuthContext{
 		Cancel: context.Background(),
 		CancelRequests: func(id int) {
 			cancelledRequests <- id
 		},
 	}
 	exec := testutil.NewMockExecutor()
-	exec.ConnectContextFn = func(ctx *platform.AuthContext, cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		close(started)
 		<-ctx.Cancel.Done()
 		close(cancelled)
 		return nil, ctx.Cancel.Err()
 	}
-	m := NewManager(authCtx)
-	m.SetExecutor(exec)
+	m := NewManager(Dependencies{Executor: exec, Auth: authCtx})
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("cancel", &platform.SSHConfig{Host: "example.com"}, Local, "8080", "80")
+		_, err := m.Create("cancel", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
 		createDone <- err
 	}()
 	<-started

@@ -11,13 +11,15 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/spance/intun/internal/session"
 )
 
-func newIntegrationAuthContext(t *testing.T) *AuthContext {
+func newIntegrationAuthContext(t *testing.T) *session.AuthContext {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	reqCh := make(chan AuthRequest)
+	reqCh := make(chan session.AuthRequest)
 	t.Cleanup(cancel)
 	go func() {
 		for {
@@ -26,18 +28,18 @@ func newIntegrationAuthContext(t *testing.T) *AuthContext {
 				return
 			case req := <-reqCh:
 				switch req.Type {
-				case AuthRequestHostKey:
-					req.Response <- AuthResponse{Accept: true}
-				case AuthRequestPassword:
-					req.Response <- AuthResponse{Accept: true, Password: "testpass"}
+				case session.AuthRequestHostKey:
+					req.Response <- session.AuthResponse{Accept: true}
+				case session.AuthRequestPassword:
+					req.Response <- session.AuthResponse{Accept: true, Password: "testpass"}
 				default:
-					req.Response <- AuthResponse{}
+					req.Response <- session.AuthResponse{}
 				}
 			}
 		}
 	}()
 
-	return &AuthContext{
+	return &session.AuthContext{
 		RequestChan: reqCh,
 		Cancel:      ctx,
 		Timeout:     time.Second,

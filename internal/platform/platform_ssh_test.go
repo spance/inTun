@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/spance/intun/internal/session"
 )
 
 func TestTCPForwardAddr(t *testing.T) {
@@ -53,8 +55,8 @@ func TestTCPForwardAddr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tcpForwardAddr(tt.addr); got != tt.want {
-				t.Fatalf("tcpForwardAddr(%q) = %q, want %q", tt.addr, got, tt.want)
+			if got := session.ForwardAddress(tt.addr); got != tt.want {
+				t.Fatalf("ForwardAddress(%q) = %q, want %q", tt.addr, got, tt.want)
 			}
 		})
 	}
@@ -86,13 +88,13 @@ func TestSetConnectionLostStoresLossWhenNoEarlierError(t *testing.T) {
 
 func TestTunnelTypeStringUnknownFallback(t *testing.T) {
 	tests := []struct {
-		tunnelType TunnelType
+		tunnelType session.TunnelType
 		want       string
 	}{
-		{Local, "Local"},
-		{Remote, "Remote"},
-		{Dynamic, "Dynamic"},
-		{TunnelType(99), "Unknown"},
+		{session.Local, "Local"},
+		{session.Remote, "Remote"},
+		{session.Dynamic, "Dynamic"},
+		{session.TunnelType(99), "Unknown"},
 	}
 
 	for _, tt := range tests {
@@ -409,13 +411,13 @@ func TestSSHExecutorConnectEarlyFailures(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	conn, err := exec.Connect(&AuthContext{Cancel: ctx}, &SSHConfig{Host: "example.com"}, ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "1", RemoteAddr: "2"})
+	conn, err := exec.Connect(&session.AuthContext{Cancel: ctx}, &session.SSHConfig{Host: "example.com"}, session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "1", RemoteAddr: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForConnectionError(t, conn, "cancelled")
 
-	conn, err = exec.Connect(nil, &SSHConfig{}, ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "1", RemoteAddr: "2"})
+	conn, err = exec.Connect(nil, &session.SSHConfig{}, session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "1", RemoteAddr: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,20 +433,20 @@ func TestNewKnownHostsCreatesFileAndAcceptsUnknownHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := testPublicKey(t)
-	reqCh := make(chan AuthRequest, 1)
+	reqCh := make(chan session.AuthRequest, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	go func() {
 		req := <-reqCh
-		if req.ID != 42 || req.Type != AuthRequestHostKey || req.Host != "example.com:2222" {
-			req.Response <- AuthResponse{}
+		if req.ID != 42 || req.Type != session.AuthRequestHostKey || req.Host != "example.com:2222" {
+			req.Response <- session.AuthResponse{}
 			return
 		}
-		req.Response <- AuthResponse{Accept: true}
+		req.Response <- session.AuthResponse{Accept: true}
 	}()
 
-	err = kh.VerifyHostKey(&AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 42, "example.com", "2222", key)
+	err = kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 42, "example.com", "2222", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,14 +470,14 @@ func TestKnownHostsRejectsUnknownHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := testPublicKey(t)
-	reqCh := make(chan AuthRequest, 1)
+	reqCh := make(chan session.AuthRequest, 1)
 
 	go func() {
 		req := <-reqCh
-		req.Response <- AuthResponse{Accept: false}
+		req.Response <- session.AuthResponse{Accept: false}
 	}()
 
-	err := kh.VerifyHostKey(&AuthContext{RequestChan: reqCh, Timeout: time.Second}, 7, "reject.example", "22", key)
+	err := kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Timeout: time.Second}, 7, "reject.example", "22", key)
 	if err == nil || !strings.Contains(err.Error(), "host key rejected") {
 		t.Fatalf("reject error = %v, want host key rejected", err)
 	}
@@ -487,17 +489,17 @@ func TestKnownHostsFormatsIPv6PromptWithPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := testPublicKey(t)
-	reqCh := make(chan AuthRequest, 1)
+	reqCh := make(chan session.AuthRequest, 1)
 	go func() {
 		req := <-reqCh
 		if req.Host != "[2001:db8::1]:22" {
-			req.Response <- AuthResponse{Accept: false}
+			req.Response <- session.AuthResponse{Accept: false}
 			return
 		}
-		req.Response <- AuthResponse{Accept: true}
+		req.Response <- session.AuthResponse{Accept: true}
 	}()
 
-	if err := kh.VerifyHostKey(&AuthContext{RequestChan: reqCh, Timeout: time.Second}, 8, "2001:db8::1", "22", key); err != nil {
+	if err := kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Timeout: time.Second}, 8, "2001:db8::1", "22", key); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(kh.path)
@@ -536,7 +538,7 @@ func TestExpandSSHPathAndLoadPrivateKeyErrors(t *testing.T) {
 	if got := expandPathAndEnv("/tmp/identity"); got != "/tmp/identity" {
 		t.Fatalf("absolute expandPathAndEnv = %q", got)
 	}
-	cfg := &SSHConfig{Host: "server.example.com", Port: "2222", User: "remote-user"}
+	cfg := &session.SSHConfig{Host: "server.example.com", Port: "2222", User: "remote-user"}
 	wantTokenPath := filepath.Join(home, ".ssh", "server.example.com-2222-remote-user-%")
 	if got := expandSSHPath("%d/.ssh/%h-%p-%r-%%", cfg); got != wantTokenPath {
 		t.Fatalf("expandSSHPath = %q, want %q", got, wantTokenPath)
@@ -560,13 +562,13 @@ func TestGetAuthMethodsRequiresAvailableMethod(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 
 	exec := &SSHExecutor{}
-	cfg := &SSHConfig{User: "user", Host: "host"}
+	cfg := &session.SSHConfig{User: "user", Host: "host"}
 	if _, _, err := exec.getAuthMethods(cfg, nil, 1); err == nil || !strings.Contains(err.Error(), "no auth methods") {
 		t.Fatalf("getAuthMethods without keys/auth context error = %v, want no auth methods", err)
 	}
 
-	methods, closers, err := exec.getAuthMethods(cfg, &AuthContext{
-		RequestChan: make(chan AuthRequest),
+	methods, closers, err := exec.getAuthMethods(cfg, &session.AuthContext{
+		RequestChan: make(chan session.AuthRequest),
 		Cancel:      context.Background(),
 		Timeout:     time.Second,
 	}, 1)
@@ -595,23 +597,23 @@ func TestLoadEncryptedPrivateKeyPromptsForPassphrase(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	requests := make(chan AuthRequest)
+	requests := make(chan session.AuthRequest)
 	go func() {
 		for attempt := 0; attempt < 2; attempt++ {
 			req := <-requests
-			if req.Type != AuthRequestPassphrase || req.RetryCount != attempt {
-				req.Response <- AuthResponse{}
+			if req.Type != session.AuthRequestPassphrase || req.RetryCount != attempt {
+				req.Response <- session.AuthResponse{}
 				continue
 			}
 			passphrase := "wrong"
 			if attempt == 1 {
 				passphrase = "correct"
 			}
-			req.Response <- AuthResponse{Accept: true, Password: passphrase}
+			req.Response <- session.AuthResponse{Accept: true, Password: passphrase}
 		}
 	}()
 	exec := &SSHExecutor{}
-	signer, err := exec.loadPrivateKeyWithPrompt(keyPath, &AuthContext{
+	signer, err := exec.loadPrivateKeyWithPrompt(keyPath, &session.AuthContext{
 		RequestChan: requests,
 		Cancel:      ctx,
 		Timeout:     time.Second,
@@ -628,24 +630,24 @@ func TestPromptPasswordCancellationAndResponse(t *testing.T) {
 	exec := &SSHExecutor{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cancelReqCh := make(chan AuthRequest)
-	_, err := exec.promptSecret(&AuthContext{RequestChan: cancelReqCh, Cancel: ctx, Timeout: time.Millisecond}, 7, AuthRequestPassword, "user@host", 0)
+	cancelReqCh := make(chan session.AuthRequest)
+	_, err := exec.promptSecret(&session.AuthContext{RequestChan: cancelReqCh, Cancel: ctx, Timeout: time.Millisecond}, 7, session.AuthRequestPassword, "user@host", 0)
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("promptSecret cancelled error = %v", err)
 	}
 
-	reqCh := make(chan AuthRequest, 1)
+	reqCh := make(chan session.AuthRequest, 1)
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
 		req := <-reqCh
-		if req.ID != 8 || req.Host != "user@host" || req.Type != AuthRequestPassword {
-			req.Response <- AuthResponse{}
+		if req.ID != 8 || req.Host != "user@host" || req.Type != session.AuthRequestPassword {
+			req.Response <- session.AuthResponse{}
 			return
 		}
-		req.Response <- AuthResponse{Accept: true, Password: "secret"}
+		req.Response <- session.AuthResponse{Accept: true, Password: "secret"}
 	}()
-	password, err := exec.promptSecret(&AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 8, AuthRequestPassword, "user@host", 0)
+	password, err := exec.promptSecret(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 8, session.AuthRequestPassword, "user@host", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,15 +658,15 @@ func TestPromptPasswordCancellationAndResponse(t *testing.T) {
 
 func TestKeyboardInteractiveUsesPasswordForAllQuestions(t *testing.T) {
 	exec := &SSHExecutor{}
-	reqCh := make(chan AuthRequest, 1)
+	reqCh := make(chan session.AuthRequest, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
 		req := <-reqCh
-		req.Response <- AuthResponse{Accept: true, Password: "answer"}
+		req.Response <- session.AuthResponse{Accept: true, Password: "answer"}
 	}()
 
-	answers, err := exec.handleKeyboardInteractive(&AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 1, "user", "host", []string{"one", "two"}, nil, 0)
+	answers, err := exec.handleKeyboardInteractive(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 1, "user", "host", []string{"one", "two"}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +698,7 @@ func testPublicKey(t *testing.T) ssh.PublicKey {
 	return signer.PublicKey()
 }
 
-func waitForConnectionError(t *testing.T, conn Connection, want string) {
+func waitForConnectionError(t *testing.T, conn session.Connection, want string) {
 	t.Helper()
 
 	deadline := time.After(time.Second)

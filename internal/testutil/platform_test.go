@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 func TestMockConnectionLifecycleAndStats(t *testing.T) {
@@ -44,14 +44,14 @@ func TestMockConnectionLifecycleAndStats(t *testing.T) {
 
 func TestMockExecutorModes(t *testing.T) {
 	exec := NewMockExecutor()
-	cfg := &platform.SSHConfig{Host: "example.com"}
-	spec := platform.ForwardSpec{Type: platform.Local, Protocol: platform.TCP, LocalAddr: "1", RemoteAddr: "2"}
+	cfg := &session.SSHConfig{Host: "example.com"}
+	spec := session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "1", RemoteAddr: "2"}
 	conn, err := exec.Connect(nil, cfg, spec)
 	if err != nil || conn == nil || exec.GetCallCount() != 1 || exec.GetLastConnection() == nil {
 		t.Fatalf("default connect = conn:%v err:%v calls:%d", conn, err, exec.GetCallCount())
 	}
 
-	exec.ConnectFn = func(gotCfg *platform.SSHConfig, gotSpec platform.ForwardSpec) (*MockConnection, error) {
+	exec.ConnectFn = func(gotCfg *session.SSHConfig, gotSpec session.ForwardSpec) (*MockConnection, error) {
 		if gotCfg != cfg || gotSpec != spec {
 			return nil, errors.New("unexpected arguments")
 		}
@@ -61,7 +61,7 @@ func TestMockExecutorModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec.ConnectFn = nil
-	exec.ConnectContextFn = func(*platform.AuthContext, *platform.SSHConfig, platform.ForwardSpec) (*MockConnection, error) {
+	exec.ConnectContextFn = func(*session.AuthContext, *session.SSHConfig, session.ForwardSpec) (*MockConnection, error) {
 		return nil, ErrAuthFailed
 	}
 	if _, err := exec.Connect(nil, cfg, spec); !errors.Is(err, ErrAuthFailed) {

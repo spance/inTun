@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
 )
 
@@ -19,15 +19,15 @@ func TestHistoryAcrossInstances(t *testing.T) {
 	t.Cleanup(first.Close)
 	t.Cleanup(second.Close)
 
-	cfg := platform.SSHConfig{
+	cfg := session.SSHConfig{
 		Host:         "history-host.example.com",
 		User:         "history-user",
 		Port:         "2222",
 		IdentityFile: "identity-file-fixture",
 	}
 	const alias = "history-alias"
-	udp := platform.ForwardSpec{Type: Local, Protocol: UDP, LocalAddr: "5353", RemoteAddr: "53"}
-	tcp := platform.ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "8080", RemoteAddr: "80"}
+	udp := session.ForwardSpec{Type: session.Local, Protocol: session.UDP, LocalAddr: "5353", RemoteAddr: "53"}
+	tcp := session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80"}
 	updated := tcp
 	updated.LocalAddr = "9090"
 	start := time.Now()
@@ -67,7 +67,7 @@ func TestHistoryAcrossInstances(t *testing.T) {
 	}
 	reopened := OpenHistory(dir)
 	t.Cleanup(reopened.Close)
-	if diff := cmp.Diff([]platform.ForwardSpec{updated, udp}, reopened.recent(alias, cfg)); diff != "" {
+	if diff := cmp.Diff([]session.ForwardSpec{updated, udp}, reopened.recent(alias, cfg)); diff != "" {
 		t.Fatalf("reopened history (-want +got):\n%s", diff)
 	}
 }
@@ -75,11 +75,11 @@ func TestHistoryAcrossInstances(t *testing.T) {
 func TestHistoryScopesToSSHProfile(t *testing.T) {
 	h := OpenHistory("")
 	t.Cleanup(h.Close)
-	cfg := platform.SSHConfig{
+	cfg := session.SSHConfig{
 		Host: "example.com", Port: "22", User: "alice",
-		ProxyJumps: []platform.SSHConfig{{Host: "jump.example.com", User: "bob"}},
+		ProxyJumps: []session.SSHConfig{{Host: "jump.example.com", User: "bob"}},
 	}
-	spec := platform.ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "8080", RemoteAddr: "80"}
+	spec := session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80"}
 	h.remember("work", cfg, spec, time.Now())
 
 	for _, name := range []string{"alias", "host", "port", "user", "jump", "identity"} {
@@ -108,24 +108,23 @@ func TestHistoryScopesToSSHProfile(t *testing.T) {
 
 func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
 	exec := testutil.NewMockExecutor()
-	m := newTestManager(exec)
-	t.Cleanup(m.StopAll)
 	history := OpenHistory("")
 	t.Cleanup(history.Close)
-	m.SetHistory(history)
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "alice"}
+	m := NewManager(Dependencies{Executor: exec, History: history})
+	t.Cleanup(m.StopAll)
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "alice"}
 	const name = "test"
 	create := func(port string) *Tunnel {
 		t.Helper()
-		created, err := m.Create(name, cfg, Local, port, "80")
+		created, err := m.Create(name, cfg, session.Local, port, "80")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return created
 	}
-	check := func(want platform.ForwardSpec) {
+	check := func(want session.ForwardSpec) {
 		t.Helper()
-		if diff := cmp.Diff([]platform.ForwardSpec{want}, m.RecentForwards(name, *cfg)); diff != "" {
+		if diff := cmp.Diff([]session.ForwardSpec{want}, m.RecentForwards(name, *cfg)); diff != "" {
 			t.Fatalf("history (-want +got):\n%s", diff)
 		}
 	}
@@ -133,7 +132,7 @@ func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
 	check(previous)
 
 	var conn *testutil.MockConnection
-	exec.ConnectFn = func(*platform.SSHConfig, platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectFn = func(*session.SSHConfig, session.ForwardSpec) (*testutil.MockConnection, error) {
 		conn = testutil.NewMockConnection()
 		conn.SetRunning(false)
 		return conn, nil

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spance/intun/internal/logging"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/udprelay"
 	"golang.org/x/crypto/ssh"
 )
@@ -17,7 +18,7 @@ const udpRelayReadyTimeout = 10 * time.Second
 
 type udpForwarder struct{}
 
-func (udpForwarder) Start(conn *SSHConnection, spec ForwardSpec) error {
+func (udpForwarder) Start(conn *SSHConnection, spec session.ForwardSpec) error {
 	conn.mu.RLock()
 	client := conn.client
 	exited := conn.exited
@@ -27,16 +28,16 @@ func (udpForwarder) Start(conn *SSHConnection, spec ForwardSpec) error {
 	}
 
 	switch spec.Type {
-	case Local:
+	case session.Local:
 		return startLocalUDPForward(conn, client, spec)
-	case Remote:
+	case session.Remote:
 		return startRemoteUDPForward(conn, client, spec)
 	default:
 		return fmt.Errorf("UNSUPPORTED_FORWARD: %s over UDP", spec.Type)
 	}
 }
 
-func startLocalUDPForward(conn *SSHConnection, client *ssh.Client, spec ForwardSpec) error {
+func startLocalUDPForward(conn *SSHConnection, client *ssh.Client, spec session.ForwardSpec) error {
 	listenAddr, err := net.ResolveUDPAddr("udp", udpForwardAddr(spec.LocalAddr))
 	if err != nil {
 		return fmt.Errorf("UDP_LISTEN_FAILED: resolve %s: %w", spec.LocalAddr, err)
@@ -64,7 +65,7 @@ func startLocalUDPForward(conn *SSHConnection, client *ssh.Client, spec ForwardS
 	return nil
 }
 
-func startRemoteUDPForward(conn *SSHConnection, client *ssh.Client, spec ForwardSpec) error {
+func startRemoteUDPForward(conn *SSHConnection, client *ssh.Client, spec session.ForwardSpec) error {
 	localTarget := udpForwardAddr(spec.LocalAddr)
 	if _, err := net.ResolveUDPAddr("udp", localTarget); err != nil {
 		return fmt.Errorf("UDP_TARGET_FAILED: resolve %s: %w", spec.LocalAddr, err)
@@ -166,7 +167,7 @@ func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRe
 }
 
 func udpForwardAddr(addr string) string {
-	return tcpForwardAddr(addr)
+	return session.ForwardAddress(addr)
 }
 
 type relayReadyResult struct {

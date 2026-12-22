@@ -4,24 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	tea "charm.land/bubbletea/v2"
-	sftplib "github.com/pkg/sftp"
 	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/tunnel"
 )
 
 type sftpOpenResultMsg struct {
 	operationID int
-	client      *sftp.Client
-	localDir    string
-	remoteDir   string
-	localFiles  []sftp.FileEntry
-	remoteFiles []sftp.FileEntry
-	tunnelID    int
-	hostLabel   string
-	err         error
+	sftp.Workspace
+	tunnelID  int
+	hostLabel string
+	err       error
 }
 
 type sftpNavigateResultMsg struct {
@@ -70,50 +64,18 @@ func (m Model) openSFTP(snapshot tunnel.Snapshot) (Model, tea.Cmd) {
 		result := sftpOpenResultMsg{
 			operationID: operationID,
 			tunnelID:    snapshot.ID,
-			hostLabel:   fmt.Sprintf("%s@%s:%s", snapshot.SSHConfig.User, snapshot.SSHConfig.Host, snapshot.SSHConfig.Port),
+			hostLabel:   fmt.Sprintf("%s@%s:%s", snapshot.Endpoint.User, snapshot.Endpoint.Host, snapshot.Endpoint.Port),
 		}
-		rawClient, err := manager.GetSFTPClient(snapshot.ID)
+		if err := operationCtx.Err(); err != nil {
+			result.err = err
+			return result
+		}
+		remote, err := manager.GetSFTPClient(snapshot.ID)
 		if err != nil {
 			result.err = err
 			return result
 		}
-		sftpRaw, ok := rawClient.(*sftplib.Client)
-		if !ok {
-			result.err = fmt.Errorf("invalid SFTP client type")
-			return result
-		}
-		client := sftp.NewClient(sftpRaw)
-		result.client = client
-		result.localDir, err = os.Getwd()
-		if err != nil {
-			result.err = fmt.Errorf("local working directory: %w", err)
-			_ = client.Close()
-			result.client = nil
-			return result
-		}
-		result.remoteDir, err = sftpRaw.Getwd()
-		if err != nil {
-			result.err = fmt.Errorf("remote working directory: %w", err)
-			_ = client.Close()
-			result.client = nil
-			return result
-		}
-		if result.remoteDir == "" {
-			result.remoteDir = "/"
-		}
-		result.localFiles, err = sftp.ReadLocalDir(result.localDir)
-		if err != nil {
-			result.err = fmt.Errorf("read local directory: %w", err)
-			_ = client.Close()
-			result.client = nil
-			return result
-		}
-		result.remoteFiles, err = client.ReadRemoteDir(operationCtx, result.remoteDir)
-		if err != nil {
-			result.err = fmt.Errorf("read remote directory: %w", err)
-			_ = client.Close()
-			result.client = nil
-		}
+		result.Workspace, result.err = sftp.OpenWorkspace(operationCtx, remote)
 		return result
 	}
 }
@@ -122,11 +84,11 @@ func (m Model) handleSFTPOpenResult(msg sftpOpenResultMsg) (Model, tea.Cmd) {
 	var current bool
 	m, current = m.finishSFTPOperation(msg.operationID)
 	if !current {
-		if msg.client == nil {
+		if msg.Client == nil {
 			return m, nil
 		}
 		return m, func() tea.Msg {
-			_ = msg.client.Close()
+			_ = msg.Client.Close()
 			return nil
 		}
 	}
@@ -136,11 +98,11 @@ func (m Model) handleSFTPOpenResult(msg sftpOpenResultMsg) (Model, tea.Cmd) {
 	}
 	m.err = nil
 	m.statusMsg = ""
-	m.sftpClient = msg.client
-	m.sftpLocalDir = msg.localDir
-	m.sftpRemoteDir = msg.remoteDir
-	m.sftpLocalFiles = msg.localFiles
-	m.sftpRemoteFiles = msg.remoteFiles
+	m.sftpClient = msg.Client
+	m.sftpLocalDir = msg.LocalDir
+	m.sftpRemoteDir = msg.RemoteDir
+	m.sftpLocalFiles = msg.LocalFiles
+	m.sftpRemoteFiles = msg.RemoteFiles
 	m.sftpFocus = 0
 	m.sftpCursor = [2]int{}
 	m.sftpScroll = [2]int{}

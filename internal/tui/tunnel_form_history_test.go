@@ -6,23 +6,23 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
 func TestTunnelFormRestoresHistory(t *testing.T) {
 	tests := []struct {
 		name       string
-		forward    platform.ForwardSpec
+		forward    session.ForwardSpec
 		localInput string
 		confirm    bool
 		manualHost bool
 	}{
-		{name: "Local TCP", forward: platform.ForwardSpec{Type: tunnel.Local, Protocol: tunnel.TCP, LocalAddr: "127.0.0.1:8080", RemoteAddr: "web.example.com:80"}},
-		{name: "Local UDP", forward: platform.ForwardSpec{Type: tunnel.Local, Protocol: tunnel.UDP, LocalAddr: "127.0.0.1:5353", RemoteAddr: "[2001:db8::1]:53"}},
-		{name: "Remote TCP", forward: platform.ForwardSpec{Type: tunnel.Remote, Protocol: tunnel.TCP, LocalAddr: "[::1]:8080", RemoteAddr: "127.0.0.1:80"}},
-		{name: "Remote UDP", forward: platform.ForwardSpec{Type: tunnel.Remote, Protocol: tunnel.UDP, LocalAddr: "127.0.0.1:53", RemoteAddr: "0.0.0.0:5353"}, confirm: true},
-		{name: "Dynamic TCP", forward: platform.ForwardSpec{Type: tunnel.Dynamic, Protocol: tunnel.TCP, LocalAddr: "127.0.0.1:1080"}, localInput: "1080", manualHost: true},
+		{name: "Local TCP", forward: session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "127.0.0.1:8080", RemoteAddr: "web.example.com:80"}},
+		{name: "Local UDP", forward: session.ForwardSpec{Type: session.Local, Protocol: session.UDP, LocalAddr: "127.0.0.1:5353", RemoteAddr: "[2001:db8::1]:53"}},
+		{name: "Remote TCP", forward: session.ForwardSpec{Type: session.Remote, Protocol: session.TCP, LocalAddr: "[::1]:8080", RemoteAddr: "127.0.0.1:80"}},
+		{name: "Remote UDP", forward: session.ForwardSpec{Type: session.Remote, Protocol: session.UDP, LocalAddr: "127.0.0.1:53", RemoteAddr: "0.0.0.0:5353"}, confirm: true},
+		{name: "Dynamic TCP", forward: session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:1080"}, localInput: "1080", manualHost: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -42,10 +42,9 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 				localInput = test.forward.LocalAddr
 			}
 			dir := t.TempDir()
-			initial := newTestModel(hosts)
 			history := tunnel.OpenHistory(dir)
 			t.Cleanup(history.Close)
-			initial.manager.SetHistory(history)
+			initial := testModelWith(hosts, tunnel.Dependencies{History: history})
 			initial = selectHost(initial)
 			for _, item := range tunnelTypeItems() {
 				if item.t == test.forward.Type && item.p == test.forward.Protocol {
@@ -66,10 +65,9 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 			initial.manager.StopAll()
 			history.Close()
 
-			restarted := newTestModel(hosts)
 			reopened := tunnel.OpenHistory(dir)
 			t.Cleanup(reopened.Close)
-			restarted.manager.SetHistory(reopened)
+			restarted := testModelWith(hosts, tunnel.Dependencies{History: reopened})
 			restarted = selectHost(restarted)
 			restarted = updateModel(restarted, keyEnter())
 			if restarted.selectedType != test.forward.Type || restarted.selectedProtocol != test.forward.Protocol {
@@ -104,22 +102,21 @@ func TestTunnelFormEditsAndIsolatesDefaults(t *testing.T) {
 		{Name: "first", Hostname: "example.com", User: "alice", Port: "22"},
 		{Name: "second", Hostname: "example.com", User: "bob", Port: "22"},
 	}
-	m := newTestModel(hosts)
 	history := tunnel.OpenHistory("")
 	t.Cleanup(history.Close)
-	m.manager.SetHistory(history)
-	cfg := &platform.SSHConfig{Host: hosts[0].Hostname, User: hosts[0].User, Port: hosts[0].Port}
-	if _, err := m.manager.Create("first", cfg, tunnel.Local, "8080", "80"); err != nil {
+	m := testModelWith(hosts, tunnel.Dependencies{History: history})
+	cfg := &session.SSHConfig{Host: hosts[0].Hostname, User: hosts[0].User, Port: hosts[0].Port}
+	if _, err := m.manager.Create("first", cfg, session.Local, "8080", "80"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.manager.CreateWithProtocol("first", cfg, tunnel.Local, tunnel.UDP, "5353", "53"); err != nil {
+	if _, err := m.manager.CreateWithProtocol("first", cfg, session.Local, session.UDP, "5353", "53"); err != nil {
 		t.Fatal(err)
 	}
 	m = updateModel(m, keyMsg("c"))
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyUp())
 	m = updateModel(m, keyEnter())
-	if m.selectedProtocol != tunnel.TCP || m.portInput != "127.0.0.1:8080" {
+	if m.selectedProtocol != session.TCP || m.portInput != "127.0.0.1:8080" {
 		t.Fatalf("switching type should restore its own default, got %s %q", m.selectedProtocol, m.portInput)
 	}
 	clear := tea.KeyPressMsg(tea.Key{Code: 'u', Mod: tea.ModCtrl})

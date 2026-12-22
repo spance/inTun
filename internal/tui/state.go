@@ -8,9 +8,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
-	"github.com/spance/intun/internal/tunnel"
 )
 
 type appState struct {
@@ -32,9 +31,9 @@ type hostSelectionState struct {
 type tunnelCreationState struct {
 	typeCursor          int
 	typeScroll          int
-	selectedType        tunnel.TunnelType
-	selectedProtocol    tunnel.NetworkProtocol
-	forwardDefaults     []platform.ForwardSpec
+	selectedType        session.TunnelType
+	selectedProtocol    session.NetworkProtocol
+	forwardDefaults     []session.ForwardSpec
 	localPort           string
 	remotePort          string
 	portInput           string
@@ -119,7 +118,6 @@ type sftpTransferResult struct {
 }
 
 type runtimeState struct {
-	authCtx    *platform.AuthContext
 	cancelCtx  context.Context
 	cancelFunc context.CancelFunc
 }

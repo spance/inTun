@@ -4,11 +4,12 @@ import (
 	"net"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/spance/intun/internal/tunnel"
+
+	"github.com/spance/intun/internal/session"
 )
 
 func (m *Model) completeSelectedTunnel(localAddr, remoteAddr string) {
-	if m.selectedType == tunnel.Remote && m.selectedProtocol == tunnel.UDP && remoteUDPBindRequiresConfirmation(remoteAddr) {
+	if m.selectedType == session.Remote && m.selectedProtocol == session.UDP && remoteUDPBindRequiresConfirmation(remoteAddr) {
 		m.pendingTunnelCreate = &pendingTunnelCreate{localAddr: localAddr, remoteAddr: remoteAddr}
 		return
 	}

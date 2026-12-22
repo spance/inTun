@@ -10,17 +10,19 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/spance/intun/internal/session"
 )
 
 type SSHExecutor struct{}
 
-func newPlatformExecutor() Executor {
+func NewExecutor() session.Executor {
 	return &SSHExecutor{}
 }
 
-func (e *SSHExecutor) Connect(authCtx *AuthContext, cfg *SSHConfig, spec ForwardSpec) (Connection, error) {
+func (e *SSHExecutor) Connect(authCtx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (session.Connection, error) {
 	baseCtx := context.Background()
-	authCopy := AuthContext{}
+	authCopy := session.AuthContext{}
 	if authCtx != nil {
 		authCopy = *authCtx
 		if authCtx.Cancel != nil {
@@ -39,7 +41,7 @@ func (e *SSHExecutor) Connect(authCtx *AuthContext, cfg *SSHConfig, spec Forward
 	return conn, nil
 }
 
-func (e *SSHExecutor) connect(conn *SSHConnection, cfg *SSHConfig, spec ForwardSpec) {
+func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec session.ForwardSpec) {
 	if conn.authCtx != nil && conn.authCtx.Cancel != nil {
 		select {
 		case <-conn.authCtx.Cancel.Done():
@@ -129,7 +131,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *SSHConfig, spec ForwardS
 	}()
 }
 
-func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *AuthContext, cfg *SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
+func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
 	if cfg == nil || cfg.Host == "" {
 		return nil, errors.New("no host specified")
 	}

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	pkgsftp "github.com/pkg/sftp"
+	"github.com/spance/intun/internal/session"
 )
 
 func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T) {
@@ -23,7 +23,7 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{Type: Dynamic, Protocol: TCP, LocalAddr: "127.0.0.1:0"})
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,14 +31,13 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 	t.Cleanup(func() { _ = conn.Stop() })
 	waitForSSHConnectionReady(t, conn)
 
-	rawClient, err := conn.NewSFTPClient()
+	client, err := conn.NewSFTPClient()
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := rawClient.(*pkgsftp.Client)
 	defer client.Close()
 
-	entries, err := client.ReadDir(".")
+	entries, err := client.ReadDirContext(t.Context(), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,7 @@ func TestSSHExecutorLocalForwardWithInProcessServer(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{Type: Local, Protocol: TCP, LocalAddr: "127.0.0.1:0", RemoteAddr: echoAddr})
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "127.0.0.1:0", RemoteAddr: echoAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +71,13 @@ func TestSSHExecutorConnectsThroughProxyJump(t *testing.T) {
 	jump := startTestSSHServer(t, t.TempDir())
 	target := startTestSSHServer(t, t.TempDir())
 	targetConfig := target.config()
-	targetConfig.ProxyJumps = []SSHConfig{*jump.config()}
+	targetConfig.ProxyJumps = []session.SSHConfig{*jump.config()}
 
 	t.Setenv("HOME", t.TempDir())
 	connIface, err := (&SSHExecutor{}).Connect(
 		newIntegrationAuthContext(t),
 		targetConfig,
-		ForwardSpec{Type: Dynamic, Protocol: TCP, LocalAddr: "127.0.0.1:0"},
+		session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -101,9 +100,9 @@ func TestSSHExecutorLocalUDPForwardWithInProcessServer(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{
-		Type:       Local,
-		Protocol:   UDP,
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{
+		Type:       session.Local,
+		Protocol:   session.UDP,
 		LocalAddr:  "127.0.0.1:0",
 		RemoteAddr: echoAddr,
 	})
@@ -146,9 +145,9 @@ func TestSSHExecutorRemoteUDPForwardWithInProcessServer(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{
-		Type:       Remote,
-		Protocol:   UDP,
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{
+		Type:       session.Remote,
+		Protocol:   session.UDP,
 		LocalAddr:  echoAddr,
 		RemoteAddr: "127.0.0.1:0",
 	})
@@ -214,9 +213,9 @@ func TestSSHExecutorRemoteUDPBindFailureDoesNotBecomeRunning(t *testing.T) {
 	server := startTestSSHServer(t, t.TempDir())
 
 	t.Setenv("HOME", t.TempDir())
-	connIface, err := (&SSHExecutor{}).Connect(newIntegrationAuthContext(t), server.config(), ForwardSpec{
-		Type:       Remote,
-		Protocol:   UDP,
+	connIface, err := (&SSHExecutor{}).Connect(newIntegrationAuthContext(t), server.config(), session.ForwardSpec{
+		Type:       session.Remote,
+		Protocol:   session.UDP,
 		LocalAddr:  "127.0.0.1:53",
 		RemoteAddr: occupied.LocalAddr().String(),
 	})
@@ -237,7 +236,7 @@ func TestSSHExecutorRemoteForwardWithInProcessServer(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{Type: Remote, Protocol: TCP, LocalAddr: echoAddr, RemoteAddr: "127.0.0.1:0"})
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Remote, Protocol: session.TCP, LocalAddr: echoAddr, RemoteAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +262,7 @@ func TestSSHExecutorDynamicForwardWithInProcessServer(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	authCtx := newIntegrationAuthContext(t)
-	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), ForwardSpec{Type: Dynamic, Protocol: TCP, LocalAddr: "127.0.0.1:0"})
+	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}

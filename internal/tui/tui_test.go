@@ -12,7 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/testutil"
 	"github.com/spance/intun/internal/tunnel"
@@ -71,10 +71,14 @@ func runCommandChain(t *testing.T, m Model, cmd tea.Cmd) Model {
 }
 
 func newTestModel(hosts []config.Host) Model {
-	mockExec := testutil.NewMockExecutor()
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
-	return NewModel(hosts, m, "v1.0.0-test")
+	return testModelWith(hosts, tunnel.Dependencies{})
+}
+
+func testModelWith(hosts []config.Host, deps tunnel.Dependencies) Model {
+	if deps.Executor == nil {
+		deps.Executor = testutil.NewMockExecutor()
+	}
+	return NewModel(hosts, tunnel.NewManager(deps), NewAuthPromptQueue(), "v1.0.0-test")
 }
 
 func TestModelInit(t *testing.T) {
@@ -301,8 +305,8 @@ func TestModelDynamicTunnelPortInput(t *testing.T) {
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.selectedType != tunnel.Dynamic {
-		t.Errorf("selectedType = %v, want %v", m.selectedType, tunnel.Dynamic)
+	if m.selectedType != session.Dynamic {
+		t.Errorf("selectedType = %v, want %v", m.selectedType, session.Dynamic)
 	}
 
 	m = updateModel(m, keyMsg("1"))
@@ -325,7 +329,7 @@ func TestModelCreatesLocalUDPTunnel(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyDown())
 	m = updateModel(m, keyEnter())
-	if m.selectedType != tunnel.Local || m.selectedProtocol != tunnel.UDP {
+	if m.selectedType != session.Local || m.selectedProtocol != session.UDP {
 		t.Fatalf("selection = %s/%s, want Local/UDP", m.selectedType, m.selectedProtocol)
 	}
 	m = updateModel(m, keyMsg("5353"))
@@ -337,7 +341,7 @@ func TestModelCreatesLocalUDPTunnel(t *testing.T) {
 	if len(tunnels) != 1 {
 		t.Fatalf("tunnel count = %d, want 1", len(tunnels))
 	}
-	if tunnels[0].Forward.Protocol != tunnel.UDP || tunnels[0].Forward.LocalAddr != "127.0.0.1:5353" || tunnels[0].Forward.RemoteAddr != "127.0.0.1:53" {
+	if tunnels[0].Forward.Protocol != session.UDP || tunnels[0].Forward.LocalAddr != "127.0.0.1:5353" || tunnels[0].Forward.RemoteAddr != "127.0.0.1:53" {
 		t.Fatalf("UDP tunnel = %#v", tunnels[0])
 	}
 }
@@ -354,7 +358,7 @@ func TestModelCreatesRemoteUDPTunnel(t *testing.T) {
 		m = updateModel(m, keyDown())
 	}
 	m = updateModel(m, keyEnter())
-	if m.selectedType != tunnel.Remote || m.selectedProtocol != tunnel.UDP {
+	if m.selectedType != session.Remote || m.selectedProtocol != session.UDP {
 		t.Fatalf("selection = %s/%s, want Remote/UDP", m.selectedType, m.selectedProtocol)
 	}
 	m = updateModel(m, keyMsg("53"))
@@ -367,7 +371,7 @@ func TestModelCreatesRemoteUDPTunnel(t *testing.T) {
 		t.Fatalf("tunnel count = %d, want 1", len(tunnels))
 	}
 	forward := tunnels[0].Forward
-	if forward.Type != tunnel.Remote || forward.Protocol != tunnel.UDP || forward.LocalAddr != "127.0.0.1:53" || forward.RemoteAddr != "127.0.0.1:5353" {
+	if forward.Type != session.Remote || forward.Protocol != session.UDP || forward.LocalAddr != "127.0.0.1:53" || forward.RemoteAddr != "127.0.0.1:5353" {
 		t.Fatalf("Remote UDP forward = %#v", forward)
 	}
 }
@@ -434,8 +438,8 @@ func TestModelQuitConfirmsWithLiveTunnel(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("live-tunnel", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	m.manager.Create("live-tunnel", cfg, session.Local, "8080", "80")
 
 	result, cmd := m.Update(keyMsg("q"))
 	m = result.(Model)
@@ -471,8 +475,8 @@ func TestModelQuitDoesNotConfirmStoppedTunnel(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.manager.Create("stopped-tunnel", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.manager.Create("stopped-tunnel", cfg, session.Local, "8080", "80")
 	m.manager.Stop(tun.ID())
 
 	_, cmd := m.Update(keyMsg("q"))
@@ -487,13 +491,10 @@ func TestModelNavigateTunnels(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	mockExec := testutil.NewMockExecutor()
-	m.manager.SetExecutor(mockExec)
-
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("tunnel1", cfg, tunnel.Local, "8080", "80")
-	m.manager.Create("tunnel2", cfg, tunnel.Local, "9090", "90")
-	m.manager.Create("tunnel3", cfg, tunnel.Local, "7070", "70")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	m.manager.Create("tunnel1", cfg, session.Local, "8080", "80")
+	m.manager.Create("tunnel2", cfg, session.Local, "9090", "90")
+	m.manager.Create("tunnel3", cfg, session.Local, "7070", "70")
 
 	m.selectedIndex = 1
 
@@ -519,18 +520,18 @@ func TestModelStopStartTunnel(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.manager.Create("test-tunnel", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.manager.Create("test-tunnel", cfg, session.Local, "8080", "80")
 	m.selectedIndex = 0
 
 	m = updateModel(m, keyMsg("s"))
-	if tun.GetStatus() != tunnel.StatusStopped {
-		t.Errorf("after 's', tunnel status = %v, want %v", tun.GetStatus(), tunnel.StatusStopped)
+	if tun.Snapshot().Status != tunnel.StatusStopped {
+		t.Errorf("after 's', tunnel status = %v, want %v", tun.Snapshot().Status, tunnel.StatusStopped)
 	}
 
 	m.manager.Restart(tun.ID())
 	m = updateModel(m, keyMsg("s"))
-	if tun.GetStatus() != tunnel.StatusStopped {
+	if tun.Snapshot().Status != tunnel.StatusStopped {
 		t.Errorf("'s' on running tunnel should stop it")
 	}
 }
@@ -541,9 +542,9 @@ func TestModelDeleteTunnel(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("t1", cfg, tunnel.Local, "8080", "80")
-	m.manager.Create("t2", cfg, tunnel.Local, "9090", "90")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	m.manager.Create("t1", cfg, session.Local, "8080", "80")
+	m.manager.Create("t2", cfg, session.Local, "9090", "90")
 	m.selectedIndex = 1
 
 	m = updateModel(m, keyMsg("d"))
@@ -568,10 +569,10 @@ func TestModelNoHostsOpensManualConnection(t *testing.T) {
 func TestAuthPromptQueueBasic(t *testing.T) {
 	q := NewAuthPromptQueue()
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
 		ID:          1,
-		Type:        platform.AuthRequestHostKey,
+		Type:        session.AuthRequestHostKey,
 		Host:        "test@example.com",
 		Fingerprint: "SHA256:test",
 		Response:    respChan,
@@ -593,7 +594,7 @@ func TestAuthPromptQueueBasic(t *testing.T) {
 		t.Errorf("poll.Host = %q, want %q", polled.Host, "test@example.com")
 	}
 
-	q.Complete(platform.AuthResponse{Accept: true})
+	q.Complete(session.AuthResponse{Accept: true})
 
 	select {
 	case resp := <-respChan:
@@ -608,11 +609,11 @@ func TestAuthPromptQueueBasic(t *testing.T) {
 func TestAuthPromptQueuePollDoesNotRepeatCurrent(t *testing.T) {
 	q := NewAuthPromptQueue()
 
-	req := platform.AuthRequest{
+	req := session.AuthRequest{
 		ID:       1,
-		Type:     platform.AuthRequestPassword,
+		Type:     session.AuthRequestPassword,
 		Host:     "user@example.com",
-		Response: make(chan platform.AuthResponse, 1),
+		Response: make(chan session.AuthResponse, 1),
 	}
 
 	q.requestChan <- req
@@ -630,8 +631,8 @@ func TestAuthPromptQueuePollDoesNotRepeatCurrent(t *testing.T) {
 func TestAuthPromptQueueQueuesWhileCurrentActive(t *testing.T) {
 	q := NewAuthPromptQueue()
 
-	req1 := platform.AuthRequest{ID: 1, Host: "one@example.com", Response: make(chan platform.AuthResponse, 1)}
-	req2 := platform.AuthRequest{ID: 2, Host: "two@example.com", Response: make(chan platform.AuthResponse, 1)}
+	req1 := session.AuthRequest{ID: 1, Host: "one@example.com", Response: make(chan session.AuthResponse, 1)}
+	req2 := session.AuthRequest{ID: 2, Host: "two@example.com", Response: make(chan session.AuthResponse, 1)}
 
 	q.requestChan <- req1
 	if got := q.Poll(); got.Host != req1.Host {
@@ -646,7 +647,7 @@ func TestAuthPromptQueueQueuesWhileCurrentActive(t *testing.T) {
 		t.Fatalf("pending count = %d, want 1", pending)
 	}
 
-	q.Complete(platform.AuthResponse{Accept: true})
+	q.Complete(session.AuthResponse{Accept: true})
 	if got := q.Poll(); got.Host != req2.Host {
 		t.Fatalf("queued Poll host = %q, want %q", got.Host, req2.Host)
 	}
@@ -655,11 +656,11 @@ func TestAuthPromptQueueQueuesWhileCurrentActive(t *testing.T) {
 func TestAuthPromptQueueCancelAll(t *testing.T) {
 	q := NewAuthPromptQueue()
 
-	respChan1 := make(chan platform.AuthResponse, 1)
-	respChan2 := make(chan platform.AuthResponse, 1)
+	respChan1 := make(chan session.AuthResponse, 1)
+	respChan2 := make(chan session.AuthResponse, 1)
 
-	req1 := platform.AuthRequest{ID: 1, Response: respChan1}
-	req2 := platform.AuthRequest{ID: 1, Response: respChan2}
+	req1 := session.AuthRequest{ID: 1, Response: respChan1}
+	req2 := session.AuthRequest{ID: 1, Response: respChan2}
 
 	q.requestChan <- req1
 	q.Poll()
@@ -713,9 +714,9 @@ func TestPromptModeHostKey(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
-		Type:        platform.AuthRequestHostKey,
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
+		Type:        session.AuthRequestHostKey,
 		Host:        "test@example.com",
 		Fingerprint: "SHA256:test",
 		Response:    respChan,
@@ -749,9 +750,9 @@ func TestPromptModePassword(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	respChan := make(chan platform.AuthResponse, 1)
-	req := platform.AuthRequest{
-		Type:       platform.AuthRequestPassword,
+	respChan := make(chan session.AuthResponse, 1)
+	req := session.AuthRequest{
+		Type:       session.AuthRequestPassword,
 		Host:       "user@example.com",
 		RetryCount: 0,
 		Response:   respChan,
@@ -824,7 +825,7 @@ func TestFormatTransferSpeed(t *testing.T) {
 	}
 }
 
-func TestBuildSSHConfigUsesSelectedHost(t *testing.T) {
+func TestSelectedHostProfile(t *testing.T) {
 	m := newTestModel(nil)
 	m.selectedHost = config.Host{
 		Hostname:     "example.com",
@@ -833,7 +834,7 @@ func TestBuildSSHConfigUsesSelectedHost(t *testing.T) {
 		IdentityFile: "~/.ssh/custom",
 	}
 
-	cfg := m.buildSSHConfig()
+	cfg := m.selectedHost.SSHConfig()
 	if cfg.Host != "example.com" || cfg.Port != "2222" || cfg.User != "alice" || cfg.IdentityFile != "~/.ssh/custom" {
 		t.Fatalf("buildSSHConfig = %#v", cfg)
 	}
@@ -1580,15 +1581,14 @@ func TestStaleSFTPTransferResultKeepsTickAlive(t *testing.T) {
 }
 
 func TestSampleTunnelTrafficCapsHistoryAndDropsStaleIDs(t *testing.T) {
-	m := newTestModel(nil)
 	conn := testutil.NewMockConnection()
 	exec := testutil.NewMockExecutor()
-	exec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	exec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return conn, nil
 	}
-	m.manager.SetExecutor(exec)
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, err := m.manager.Create("flow", cfg, tunnel.Local, "8080", "80")
+	m := testModelWith(nil, tunnel.Dependencies{Executor: exec})
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, err := m.manager.Create("flow", cfg, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}

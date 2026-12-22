@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 func truncate(s string, max int) string {
@@ -123,7 +123,7 @@ func formatTunnelAddr(addr string) string {
 	if addr == "" {
 		return "-"
 	}
-	normalized, err := platform.ParseForwardAddress(addr, platform.ForwardAddressOptions{AllowHost: true})
+	normalized, err := session.ParseForwardAddress(addr, session.ForwardAddressOptions{AllowHost: true})
 	if err != nil {
 		return safeInline(addr)
 	}

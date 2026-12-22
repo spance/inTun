@@ -22,7 +22,7 @@ func TestClientRemoteFSReadCloseRename(t *testing.T) {
 		"/remote/a.txt":  fakeRemoteFile("a"),
 		"/remote/nested": fakeRemoteDir(),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 
 	entries, err := client.ReadRemoteDir(context.Background(), "/remote")
 	if err != nil {
@@ -70,7 +70,7 @@ func TestSyncConflictPrunesOnlyBlockedSubtree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dst, "bad"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	client := newClientWithFS(fs)
+	client := NewClient(fs)
 	defer client.Close()
 	plan, err := client.PlanDownloadDir(t.Context(), "/src", dst)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestDownloadDirCopiesRegularFilesAndSkipsRemoteSpecials(t *testing.T) {
 		"/src/sub":            fakeRemoteDir(),
 		"/src/sub/nested.txt": fakeRemoteFile("nested"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	localRoot := filepath.Join(t.TempDir(), "download")
 	var progress []progressSample
 
@@ -141,7 +141,7 @@ func TestUploadDirCopiesRegularFilesAndSkipsLocalSymlink(t *testing.T) {
 	}
 
 	remote := newFakeRemoteFS(nil)
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 	var progress []progressSample
 
 	report, err := client.UploadDir(context.Background(), localRoot, "/dst", func(done, total int64, file string) {
@@ -173,7 +173,7 @@ func TestUploadDirRejectsRemoteFileTarget(t *testing.T) {
 	remote := newFakeRemoteFS(map[string]fakeRemoteEntry{
 		"/dst": fakeRemoteFile("existing"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 
 	report, err := client.UploadDir(context.Background(), localRoot, "/dst", nil)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestDirectoryOverwriteReportsWithRemoteFS(t *testing.T) {
 		"/src":              fakeRemoteDir(),
 		"/src/existing.txt": fakeRemoteFile("remote"),
 	})
-	client := newClientWithFS(remote)
+	client := NewClient(remote)
 
 	uploadReport, err := client.UploadDirOverwriteReport(context.Background(), localRoot, "/dst")
 	if err != nil {
@@ -285,6 +285,8 @@ func fakeRemoteFile(content string) fakeRemoteEntry {
 func fakeRemoteSymlink() fakeRemoteEntry {
 	return fakeRemoteEntry{info: remoteTestInfo{mode: os.ModeSymlink}}
 }
+
+func (f *fakeRemoteFS) Getwd() (string, error) { return "/", nil }
 
 func (f *fakeRemoteFS) Close() error {
 	f.closed++

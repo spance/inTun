@@ -83,7 +83,7 @@ func ensureLocalOverwriteAllowed(target string, allowOverwrite bool) error {
 	}
 }
 
-func createRemoteTransferFile(client remoteFileSystem, target string, allowOverwrite bool) (io.WriteCloser, string, error) {
+func createRemoteTransferFile(client RemoteFS, target string, allowOverwrite bool) (io.WriteCloser, string, error) {
 	if err := ensureRemoteOverwriteAllowed(client, target, allowOverwrite); err != nil {
 		return nil, "", err
 	}
@@ -99,7 +99,7 @@ func createRemoteTransferFile(client remoteFileSystem, target string, allowOverw
 	return writer, tempPath, nil
 }
 
-func commitRemoteTransfer(client remoteFileSystem, tempPath, target string, allowOverwrite bool) error {
+func commitRemoteTransfer(client RemoteFS, tempPath, target string, allowOverwrite bool) error {
 	exists, err := remotePathExists(client, target)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func commitRemoteTransfer(client remoteFileSystem, tempPath, target string, allo
 	return client.Rename(tempPath, target)
 }
 
-func ensureRemoteOverwriteAllowed(client remoteFileSystem, target string, allowOverwrite bool) error {
+func ensureRemoteOverwriteAllowed(client RemoteFS, target string, allowOverwrite bool) error {
 	exists, err := remotePathExists(client, target)
 	if err != nil {
 		return err
@@ -127,7 +127,7 @@ func ensureRemoteOverwriteAllowed(client remoteFileSystem, target string, allowO
 	return nil
 }
 
-func remotePathExists(client remoteFileSystem, target string) (bool, error) {
+func remotePathExists(client RemoteFS, target string) (bool, error) {
 	_, err := client.Lstat(target)
 	switch {
 	case err == nil:

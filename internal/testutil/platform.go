@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 type MockConnection struct {
@@ -96,8 +96,8 @@ func (m *MockConnection) SetPing(d time.Duration) {
 type MockExecutor struct {
 	ConnectErr       error
 	Connections      []*MockConnection
-	ConnectFn        func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*MockConnection, error)
-	ConnectContextFn func(ctx *platform.AuthContext, cfg *platform.SSHConfig, spec platform.ForwardSpec) (*MockConnection, error)
+	ConnectFn        func(cfg *session.SSHConfig, spec session.ForwardSpec) (*MockConnection, error)
+	ConnectContextFn func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*MockConnection, error)
 	mu               sync.Mutex
 	connectCallCount int
 }
@@ -106,7 +106,7 @@ func NewMockExecutor() *MockExecutor {
 	return &MockExecutor{}
 }
 
-func (e *MockExecutor) Connect(ctx *platform.AuthContext, cfg *platform.SSHConfig, spec platform.ForwardSpec) (platform.Connection, error) {
+func (e *MockExecutor) Connect(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (session.Connection, error) {
 	e.mu.Lock()
 	e.connectCallCount++
 	e.mu.Unlock()

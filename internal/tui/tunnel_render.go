@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -148,11 +148,11 @@ func tunnelRouteText(t tunnel.Snapshot) string {
 	local := formatTunnelAddr(t.Forward.LocalAddr)
 	remote := formatTunnelAddr(t.Forward.RemoteAddr)
 	switch t.Forward.Type {
-	case tunnel.Local:
+	case session.Local:
 		return fmt.Sprintf("%s -> REMOTE %s", local, remote)
-	case tunnel.Remote:
+	case session.Remote:
 		return fmt.Sprintf("%s -> LOCAL %s", remote, local)
-	case tunnel.Dynamic:
+	case session.Dynamic:
 		return fmt.Sprintf("%s -> SOCKS5", local)
 	default:
 		return fmt.Sprintf("%s -> %s", local, remote)
@@ -260,8 +260,8 @@ func tunnelStatusLabel(t tunnel.Snapshot) string {
 	}
 }
 
-func tunnelTypeLabel(t tunnel.TunnelType, protocol tunnel.NetworkProtocol) string {
-	if protocol == tunnel.UDP {
+func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) string {
+	if protocol == session.UDP {
 		return "UDP " + strings.ToUpper(t.String())
 	}
 	return strings.ToUpper(t.String())
@@ -284,24 +284,24 @@ func statusColor(status string) color.Color {
 
 func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 	errMsg := t.Error
-	code := platform.FailureUnknown
+	code := session.FailureUnknown
 	if t.Failure != nil {
 		code = t.Failure.Code
 	}
 	switch code {
-	case platform.FailureSSHAuth:
+	case session.FailureSSHAuth:
 		return []string{
 			dangerStyle.Render("Authentication failed. Check SSH key:"),
 			mutedStyle.Render("Ensure valid key in ~/.ssh/id_rsa or ~/.ssh/id_ed25519, or specify IdentityFile in ~/.ssh/config"),
 		}
-	case platform.FailureSSHConnection:
+	case session.FailureSSHConnection:
 		return []string{dangerStyle.Render("Connection failed:"), mutedStyle.Render(truncate(errMsg, width))}
-	case platform.FailureHostKeyNotCached:
+	case session.FailureHostKeyNotCached:
 		return []string{
 			dangerStyle.Render("Host key not cached. Run manually:"),
-			selectedStyle.Render(fmt.Sprintf("ssh %s@%s -p %s", t.SSHConfig.User, t.SSHConfig.Host, t.SSHConfig.Port)),
+			selectedStyle.Render(fmt.Sprintf("ssh %s@%s -p %s", t.Endpoint.User, t.Endpoint.Host, t.Endpoint.Port)),
 		}
-	case platform.FailureSSHConnectionLost, platform.FailureSSHKeepalive:
+	case session.FailureSSHConnectionLost, session.FailureSSHKeepalive:
 		detail := ""
 		if t.Failure != nil {
 			detail = strings.TrimSpace(t.Failure.Detail)
@@ -313,7 +313,7 @@ func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 			dangerStyle.Render("SSH connection lost - press 'r' to reconnect"),
 			mutedStyle.Render(truncate(detail, width)),
 		}
-	case platform.FailureUDPRelay:
+	case session.FailureUDPRelay:
 		return []string{
 			dangerStyle.Render("Remote UDP relay unavailable:"),
 			mutedStyle.Render(truncate(errMsg, width)),

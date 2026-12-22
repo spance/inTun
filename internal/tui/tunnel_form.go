@@ -6,8 +6,7 @@ import (
 	"strings"
 
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
-	"github.com/spance/intun/internal/tunnel"
+	"github.com/spance/intun/internal/session"
 )
 
 type tunnelInputTarget int
@@ -28,7 +27,7 @@ func (m *Model) selectTunnelHost(host config.Host) {
 	m.selectedHost = host
 	m.err = nil
 	m.screen = ScreenSelectType
-	m.forwardDefaults = m.manager.RecentForwards(host.Name, *m.buildSSHConfig())
+	m.forwardDefaults = m.manager.RecentForwards(host.Name, host.SSHConfig())
 	m.typeCursor = 0
 	if len(m.forwardDefaults) > 0 {
 		last := m.forwardDefaults[0]
@@ -67,7 +66,7 @@ func (m *Model) fillTunnelInput() {
 	}
 }
 
-func (step tunnelInputStep) defaultValue(spec platform.ForwardSpec) string {
+func (step tunnelInputStep) defaultValue(spec session.ForwardSpec) string {
 	address := spec.LocalAddr
 	if step.target == tunnelInputRemote {
 		address = spec.RemoteAddr
@@ -75,7 +74,7 @@ func (step tunnelInputStep) defaultValue(spec platform.ForwardSpec) string {
 	if filterTunnelInput(address, true) != address {
 		return ""
 	}
-	normalized, err := platform.ParseForwardAddress(address, platform.ForwardAddressOptions{AllowHost: true})
+	normalized, err := session.ParseForwardAddress(address, session.ForwardAddressOptions{AllowHost: true})
 	if err != nil {
 		return ""
 	}
@@ -84,7 +83,7 @@ func (step tunnelInputStep) defaultValue(spec platform.ForwardSpec) string {
 	}
 	// The port-only form can represent a saved bind only when it uses the default host.
 	_, port, _ := net.SplitHostPort(normalized)
-	defaultBind, _ := platform.ParseForwardAddress(port, platform.ForwardAddressOptions{})
+	defaultBind, _ := session.ParseForwardAddress(port, session.ForwardAddressOptions{})
 	if defaultBind == normalized {
 		return port
 	}
@@ -111,13 +110,13 @@ func (m *Model) appendTunnelInput(value string) {
 
 func (m Model) tunnelInputSteps() []tunnelInputStep {
 	switch m.selectedType {
-	case tunnel.Dynamic:
+	case session.Dynamic:
 		return []tunnelInputStep{{
 			label:     "SOCKS Proxy Port",
 			errorName: "SOCKS proxy port",
 			target:    tunnelInputLocal,
 		}}
-	case tunnel.Remote:
+	case session.Remote:
 		return []tunnelInputStep{
 			{label: "Local Target (host:port or port)", errorName: "local target", allowHost: true, target: tunnelInputLocal},
 			{label: "Remote Listen (host:port or port)", errorName: "remote listen", allowHost: true, target: tunnelInputRemote},
@@ -144,7 +143,7 @@ func (m Model) acceptTunnelInput() (Model, bool) {
 		m.err = fmt.Errorf("invalid tunnel input step")
 		return m, false
 	}
-	normalized, err := platform.ParseForwardAddress(m.portInput, platform.ForwardAddressOptions{AllowHost: step.allowHost})
+	normalized, err := session.ParseForwardAddress(m.portInput, session.ForwardAddressOptions{AllowHost: step.allowHost})
 	if err != nil {
 		m.err = fmt.Errorf("invalid %s: %s", step.errorName, m.portInput)
 		return m, false

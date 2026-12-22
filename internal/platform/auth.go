@@ -12,11 +12,13 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/spance/intun/internal/session"
 )
 
 const maxAuthAttempts = 3
 
-func (e *SSHExecutor) getAuthMethods(cfg *SSHConfig, authCtx *AuthContext, id int) ([]ssh.AuthMethod, []io.Closer, error) {
+func (e *SSHExecutor) getAuthMethods(cfg *session.SSHConfig, authCtx *session.AuthContext, id int) ([]ssh.AuthMethod, []io.Closer, error) {
 	if cfg == nil {
 		return nil, nil, errors.New("no SSH configuration")
 	}
@@ -63,7 +65,7 @@ func (e *SSHExecutor) getAuthMethods(cfg *SSHConfig, authCtx *AuthContext, id in
 		password := ssh.PasswordCallback(func() (string, error) {
 			attempt := passwordAttempt
 			passwordAttempt++
-			return e.promptSecret(authCtx, id, AuthRequestPassword, cfg.User+"@"+cfg.Host, attempt)
+			return e.promptSecret(authCtx, id, session.AuthRequestPassword, cfg.User+"@"+cfg.Host, attempt)
 		})
 		methods = append(methods, ssh.RetryableAuthMethod(password, maxAuthAttempts))
 
@@ -82,7 +84,7 @@ func (e *SSHExecutor) getAuthMethods(cfg *SSHConfig, authCtx *AuthContext, id in
 	return methods, closers, nil
 }
 
-func identityFilesForConfig(cfg *SSHConfig) []string {
+func identityFilesForConfig(cfg *session.SSHConfig) []string {
 	var files []string
 	seen := make(map[string]struct{})
 	add := func(value string) {
@@ -134,7 +136,7 @@ func agentSignerSource(identityAgent string) (func() ([]ssh.Signer, error), io.C
 	return agentClient.Signers, conn, nil
 }
 
-func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *AuthContext, id int, user, host string) (ssh.Signer, error) {
+func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *session.AuthContext, id int, user, host string) (ssh.Signer, error) {
 	keyBytes, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -149,7 +151,7 @@ func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *AuthContext
 	}
 	label := user + "@" + host + "  " + filepath.Base(path)
 	for attempt := 0; attempt < maxAuthAttempts; attempt++ {
-		passphrase, promptErr := e.promptSecret(authCtx, id, AuthRequestPassphrase, label, attempt)
+		passphrase, promptErr := e.promptSecret(authCtx, id, session.AuthRequestPassphrase, label, attempt)
 		if promptErr != nil {
 			return nil, promptErr
 		}
@@ -162,18 +164,18 @@ func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *AuthContext
 	return nil, fmt.Errorf("private key passphrase rejected: %w", err)
 }
 
-func (e *SSHExecutor) promptSecret(authCtx *AuthContext, id int, requestType AuthRequestType, host string, retry int) (string, error) {
+func (e *SSHExecutor) promptSecret(authCtx *session.AuthContext, id int, requestType session.AuthRequestType, host string, retry int) (string, error) {
 	timeout := authCtx.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
-	cancelCtx := authCtx.cancellationContext()
-	req := AuthRequest{
+	cancelCtx := authCtx.Context()
+	req := session.AuthRequest{
 		ID:         id,
 		Type:       requestType,
 		Host:       host,
 		RetryCount: retry,
-		Response:   make(chan AuthResponse, 1),
+		Response:   make(chan session.AuthResponse, 1),
 	}
 
 	select {
@@ -197,8 +199,8 @@ func (e *SSHExecutor) promptSecret(authCtx *AuthContext, id int, requestType Aut
 	}
 }
 
-func (e *SSHExecutor) handleKeyboardInteractive(authCtx *AuthContext, id int, user string, host string, questions []string, echos []bool, retry int) ([]string, error) {
-	password, err := e.promptSecret(authCtx, id, AuthRequestPassword, user+"@"+host, retry)
+func (e *SSHExecutor) handleKeyboardInteractive(authCtx *session.AuthContext, id int, user string, host string, questions []string, echos []bool, retry int) ([]string, error) {
+	password, err := e.promptSecret(authCtx, id, session.AuthRequestPassword, user+"@"+host, retry)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +222,7 @@ func expandPathAndEnv(path string) string {
 	return path
 }
 
-func expandSSHPath(path string, cfg *SSHConfig) string {
+func expandSSHPath(path string, cfg *session.SSHConfig) string {
 	if path == "" {
 		return ""
 	}

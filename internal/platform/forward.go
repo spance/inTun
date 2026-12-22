@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"net"
 	"time"
+
+	"github.com/spance/intun/internal/session"
 )
 
 const forwardDialTimeout = 10 * time.Second
 
 func (e *SSHExecutor) startLocalForward(conn *SSHConnection, localPort, remotePort string) error {
-	listenAddr := tcpForwardAddr(localPort)
+	listenAddr := session.ForwardAddress(localPort)
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		sshLog.Warn("local listen failed", "addr", listenAddr, slog.Any("error", err))
@@ -20,13 +22,13 @@ func (e *SSHExecutor) startLocalForward(conn *SSHConnection, localPort, remotePo
 	if !conn.addForward(listener) {
 		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before local forward started")
 	}
-	sshLog.Info("local forward listening", "listen", listenAddr, "target", tcpForwardAddr(remotePort))
+	sshLog.Info("local forward listening", "listen", listenAddr, "target", session.ForwardAddress(remotePort))
 
 	go func() {
 		for {
 			localConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(FailureSSHConnection, "local accept", err)
+				conn.failForward(session.FailureSSHConnection, "local accept", err)
 				return
 			}
 			go conn.handleLocalForward(localConn, remotePort)
@@ -36,7 +38,7 @@ func (e *SSHExecutor) startLocalForward(conn *SSHConnection, localPort, remotePo
 }
 
 func (e *SSHExecutor) startRemoteForward(conn *SSHConnection, localAddr, remoteAddr string) error {
-	listenAddr := tcpForwardAddr(remoteAddr)
+	listenAddr := session.ForwardAddress(remoteAddr)
 	listener, err := conn.client.Listen("tcp", listenAddr)
 	if err != nil {
 		sshLog.Warn("remote listen failed", "addr", listenAddr, slog.Any("error", err))
@@ -45,13 +47,13 @@ func (e *SSHExecutor) startRemoteForward(conn *SSHConnection, localAddr, remoteA
 	if !conn.addForward(listener) {
 		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before remote forward started")
 	}
-	sshLog.Info("remote forward listening", "listen", listenAddr, "target", tcpForwardAddr(localAddr))
+	sshLog.Info("remote forward listening", "listen", listenAddr, "target", session.ForwardAddress(localAddr))
 
 	go func() {
 		for {
 			remoteConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(FailureRemoteListen, "remote accept", err)
+				conn.failForward(session.FailureRemoteListen, "remote accept", err)
 				return
 			}
 			go conn.handleRemoteForward(remoteConn, localAddr)
@@ -61,7 +63,7 @@ func (e *SSHExecutor) startRemoteForward(conn *SSHConnection, localAddr, remoteA
 }
 
 func (e *SSHExecutor) startDynamicForward(conn *SSHConnection, localPort string) error {
-	listenAddr := tcpForwardAddr(localPort)
+	listenAddr := session.ForwardAddress(localPort)
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		sshLog.Warn("dynamic listen failed", "addr", listenAddr, slog.Any("error", err))
@@ -76,7 +78,7 @@ func (e *SSHExecutor) startDynamicForward(conn *SSHConnection, localPort string)
 		for {
 			localConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(FailureSSHConnection, "dynamic accept", err)
+				conn.failForward(session.FailureSSHConnection, "dynamic accept", err)
 				return
 			}
 			go conn.handleDynamicForward(localConn)
@@ -99,9 +101,9 @@ func (c *SSHConnection) handleLocalForward(localConn net.Conn, remotePort string
 
 	dialCtx, cancel := context.WithTimeout(context.Background(), forwardDialTimeout)
 	defer cancel()
-	remoteConn, err := client.DialContext(dialCtx, "tcp", tcpForwardAddr(remotePort))
+	remoteConn, err := client.DialContext(dialCtx, "tcp", session.ForwardAddress(remotePort))
 	if err != nil {
-		sshLog.Debug("local forward target dial failed", "target", tcpForwardAddr(remotePort), slog.Any("error", err))
+		sshLog.Debug("local forward target dial failed", "target", session.ForwardAddress(remotePort), slog.Any("error", err))
 		return
 	}
 	defer remoteConn.Close()
@@ -114,9 +116,9 @@ func (c *SSHConnection) handleRemoteForward(remoteConn net.Conn, localAddr strin
 	defer remoteConn.Close()
 
 	dialer := net.Dialer{Timeout: forwardDialTimeout}
-	localConn, err := dialer.Dial("tcp", tcpForwardAddr(localAddr))
+	localConn, err := dialer.Dial("tcp", session.ForwardAddress(localAddr))
 	if err != nil {
-		sshLog.Debug("remote forward target dial failed", "target", tcpForwardAddr(localAddr), slog.Any("error", err))
+		sshLog.Debug("remote forward target dial failed", "target", session.ForwardAddress(localAddr), slog.Any("error", err))
 		return
 	}
 	defer localConn.Close()

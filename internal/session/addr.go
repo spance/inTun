@@ -1,4 +1,4 @@
-package platform
+package session
 
 import (
 	"fmt"
@@ -44,7 +44,7 @@ func ParseForwardAddress(value string, options ForwardAddressOptions) (string, e
 	return net.JoinHostPort(host, strconv.Itoa(int(port))), nil
 }
 
-func tcpForwardAddr(addr string) string {
+func ForwardAddress(addr string) string {
 	normalized, err := ParseForwardAddress(addr, ForwardAddressOptions{
 		AllowHost:     true,
 		AllowZeroPort: true,

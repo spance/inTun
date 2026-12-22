@@ -9,9 +9,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
-	"github.com/spance/intun/internal/tunnel"
 )
 
 func TestParseManualSSHHost(t *testing.T) {
@@ -73,9 +72,9 @@ func TestHostFilterAndManualHostFlow(t *testing.T) {
 
 func TestPassphrasePromptAcceptsText(t *testing.T) {
 	m := newTestModel(nil)
-	response := make(chan platform.AuthResponse, 1)
-	request := platform.AuthRequest{
-		Type:     platform.AuthRequestPassphrase,
+	response := make(chan session.AuthResponse, 1)
+	request := session.AuthRequest{
+		Type:     session.AuthRequestPassphrase,
 		Host:     "alice@example.com key",
 		Response: response,
 	}
@@ -120,8 +119,8 @@ func TestResponsiveViewsStayInsideTerminal(t *testing.T) {
 	}
 	_, _ = m.manager.Create(
 		"narrow",
-		&platform.SSHConfig{Host: "example.com", Port: "22", User: "user"},
-		tunnel.Local,
+		&session.SSHConfig{Host: "example.com", Port: "22", User: "user"},
+		session.Local,
 		"127.0.0.1:8080",
 		"192.0.2.15:22",
 	)
@@ -169,9 +168,9 @@ func TestTunnelViewportKeepsLargeSelectionVisible(t *testing.T) {
 	m := newTestModel(nil)
 	m.width = 100
 	m.height = 16
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	for index := range 30 {
-		m.manager.Create("tunnel", cfg, tunnel.Local, "127.0.0.1:0", "127.0.0.1:22")
+		m.manager.Create("tunnel", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22")
 		m.selectedIndex = index
 	}
 	rendered := stripANSI(m.renderMainScreen())
@@ -221,9 +220,7 @@ func TestSFTPAsyncResultHandlers(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	m, cmd := m.handleSFTPOpenResult(sftpOpenResultMsg{
 		operationID: 1,
-		client:      client,
-		localDir:    "/local",
-		remoteDir:   "/remote",
+		Workspace:   sftp.Workspace{Client: client, LocalDir: "/local", RemoteDir: "/remote"},
 		tunnelID:    7,
 		hostLabel:   "alice@example.com:22",
 	})

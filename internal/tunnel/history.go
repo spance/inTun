@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 // History keeps the latest successful forwarding configuration for each SSH profile and mode.
@@ -24,14 +24,14 @@ type History struct {
 }
 
 type forwardMode struct {
-	direction TunnelType
-	protocol  NetworkProtocol
+	direction session.TunnelType
+	protocol  session.NetworkProtocol
 }
 
 type historyEntry struct {
-	Profile     string               `json:"profile"`
-	Forward     platform.ForwardSpec `json:"forward"`
-	ConnectedAt time.Time            `json:"connected_at"`
+	Profile     string              `json:"profile"`
+	Forward     session.ForwardSpec `json:"forward"`
+	ConnectedAt time.Time           `json:"connected_at"`
 }
 
 // OpenHistory loads saved configurations and starts a background writer. An empty
@@ -63,7 +63,7 @@ func (h *History) Close() {
 	}
 }
 
-func (h *History) recent(name string, cfg platform.SSHConfig) []platform.ForwardSpec {
+func (h *History) recent(name string, cfg session.SSHConfig) []session.ForwardSpec {
 	profile := historyProfileKey(name, cfg)
 	h.mu.RLock()
 	modes := h.entries[profile]
@@ -76,19 +76,19 @@ func (h *History) recent(name string, cfg platform.SSHConfig) []platform.Forward
 	slices.SortFunc(entries, func(a, b historyEntry) int {
 		return b.ConnectedAt.Compare(a.ConnectedAt)
 	})
-	forwards := make([]platform.ForwardSpec, 0, len(entries))
+	forwards := make([]session.ForwardSpec, 0, len(entries))
 	for _, entry := range entries {
 		forwards = append(forwards, entry.Forward)
 	}
 	return forwards
 }
 
-func (h *History) remember(name string, cfg platform.SSHConfig, spec platform.ForwardSpec, connectedAt time.Time) {
+func (h *History) remember(name string, cfg session.SSHConfig, spec session.ForwardSpec, connectedAt time.Time) {
 	profile := historyProfileKey(name, cfg)
 	if profile == "" || spec.Validate() != nil {
 		return
 	}
-	if spec.Type == Dynamic {
+	if spec.Type == session.Dynamic {
 		spec.RemoteAddr = ""
 	}
 	entry := historyEntry{Profile: profile, Forward: spec, ConnectedAt: connectedAt}
@@ -123,11 +123,11 @@ type historyEndpoint struct {
 	Host, Port, User string
 }
 
-func historyProfileKey(name string, cfg platform.SSHConfig) string {
+func historyProfileKey(name string, cfg session.SSHConfig) string {
 	if cfg.Host == "" {
 		return ""
 	}
-	endpoint := func(config platform.SSHConfig) historyEndpoint {
+	endpoint := func(config session.SSHConfig) historyEndpoint {
 		port := config.Port
 		if port == "" {
 			port = "22"

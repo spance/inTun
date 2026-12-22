@@ -3,23 +3,28 @@ package tunnel
 import (
 	"testing"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
 )
 
 func TestTunnelOwnsProfile(t *testing.T) {
 	m := newTestManager(testutil.NewMockExecutor())
 	defer m.StopAll()
-	cfg := &platform.SSHConfig{
+	cfg := &session.SSHConfig{
 		Host: "example.com", IdentityFiles: []string{"original"},
-		ProxyJumps: []platform.SSHConfig{{Host: "jump", IdentityFiles: []string{"jump-key"}}},
+		ProxyJumps: []session.SSHConfig{{Host: "jump", IdentityFiles: []string{"jump-key"}}},
 	}
-	tun, err := m.Create("test", cfg, Local, "8080", "80")
+	tun, err := m.Create("test", cfg, session.Local, "8080", "80")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, external := range map[string]*platform.SSHConfig{
-		"input": cfg, "accessor": tun.SSHConfig(), "snapshot": &m.List()[0].SSHConfig,
+	snapshot := m.List()[0]
+	snapshot.Endpoint.Host = "other"
+	if next := tun.Snapshot().Endpoint; next.Host != cfg.Host {
+		t.Fatalf("snapshot changed the endpoint: %+v", next)
+	}
+	for name, external := range map[string]*session.SSHConfig{
+		"input": cfg, "accessor": tun.SSHConfig(),
 	} {
 		external.IdentityFiles[0] = name
 		external.ProxyJumps[0].IdentityFiles[0] = name

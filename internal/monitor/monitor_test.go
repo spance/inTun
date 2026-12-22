@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
 	"github.com/spance/intun/internal/tunnel"
 )
 
 func TestNewMonitor(t *testing.T) {
-	m := tunnel.NewManager(nil)
+	m := tunnel.NewManager(tunnel.Dependencies{})
 	mon := NewMonitor(m, 1*time.Second)
 
 	if mon.manager == nil {
@@ -26,7 +26,7 @@ func TestNewMonitor(t *testing.T) {
 }
 
 func TestMonitorDefaultsInvalidIntervalAndStartsOnce(t *testing.T) {
-	mon := NewMonitor(tunnel.NewManager(nil), 0)
+	mon := NewMonitor(tunnel.NewManager(tunnel.Dependencies{}), 0)
 	if mon.interval != defaultMonitorInterval {
 		t.Fatalf("interval = %v, want %v", mon.interval, defaultMonitorInterval)
 	}
@@ -38,8 +38,7 @@ func TestMonitorDefaultsInvalidIntervalAndStartsOnce(t *testing.T) {
 
 func TestMonitorStartStop(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
 	mon := NewMonitor(m, 100*time.Millisecond)
 	mon.Start()
@@ -56,15 +55,14 @@ func TestMonitorStartStop(t *testing.T) {
 func TestMonitorUpdatesStats(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return mockConn, nil
 	}
 
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	mockConn.SetStats(1024, 2048)
 
@@ -87,22 +85,21 @@ func TestMonitorUpdatesStats(t *testing.T) {
 func TestMonitorDetectsConnectionFailure(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return mockConn, nil
 	}
 
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	mon := NewMonitor(m, 20*time.Millisecond)
 	mon.Start()
 
 	time.Sleep(60 * time.Millisecond)
 
-	if tun.GetStatus() != tunnel.StatusRunning {
+	if tun.Snapshot().Status != tunnel.StatusRunning {
 		t.Errorf("Status should remain Running when connection is healthy")
 	}
 
@@ -112,23 +109,22 @@ func TestMonitorDetectsConnectionFailure(t *testing.T) {
 
 	mon.Stop()
 
-	if tun.GetStatus() != tunnel.StatusError {
-		t.Errorf("Status = %v after connection failure, want Error", tun.GetStatus())
+	if tun.Snapshot().Status != tunnel.StatusError {
+		t.Errorf("Status = %v after connection failure, want Error", tun.Snapshot().Status)
 	}
 }
 
 func TestMonitorSuccessfulPing(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return mockConn, nil
 	}
 
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	mockConn.SetPing(50 * time.Millisecond)
 
@@ -139,8 +135,8 @@ func TestMonitorSuccessfulPing(t *testing.T) {
 
 	mon.Stop()
 
-	if tun.GetStatus() != tunnel.StatusRunning {
-		t.Errorf("Status = %v, want Running", tun.GetStatus())
+	if tun.Snapshot().Status != tunnel.StatusRunning {
+		t.Errorf("Status = %v, want Running", tun.Snapshot().Status)
 	}
 	if tun.Snapshot().Latency == 0 {
 		t.Error("Latency should be updated from ping")
@@ -149,11 +145,10 @@ func TestMonitorSuccessfulPing(t *testing.T) {
 
 func TestMonitorSkipsStoppedTunnels(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 	if err := m.Stop(tun.ID()); err != nil {
 		t.Fatal(err)
 	}
@@ -173,15 +168,14 @@ func TestMonitorSkipsStoppedTunnels(t *testing.T) {
 func TestMonitorHandlesConnectionFailure(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return mockConn, nil
 	}
 
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 
 	mockConn.SetRunning(false)
 
@@ -192,8 +186,8 @@ func TestMonitorHandlesConnectionFailure(t *testing.T) {
 
 	mon.Stop()
 
-	if tun.GetStatus() != tunnel.StatusError {
-		t.Errorf("Status = %v, want Error", tun.GetStatus())
+	if tun.Snapshot().Status != tunnel.StatusError {
+		t.Errorf("Status = %v, want Error", tun.Snapshot().Status)
 	}
 }
 
@@ -205,16 +199,15 @@ func TestPingIntervalMultiplier(t *testing.T) {
 
 func TestMonitorMultipleTunnels(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	conn1 := testutil.NewMockConnection()
 	conn2 := testutil.NewMockConnection()
 	conn1.SetStats(100, 200)
 	conn2.SetStats(300, 400)
 	call := 0
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		call++
 		if call == 1 {
 			return conn1, nil
@@ -222,8 +215,8 @@ func TestMonitorMultipleTunnels(t *testing.T) {
 		return conn2, nil
 	}
 
-	tun1, _ := m.Create("t1", cfg, tunnel.Local, "8080", "80")
-	tun2, _ := m.Create("t2", cfg, tunnel.Local, "9090", "90")
+	tun1, _ := m.Create("t1", cfg, session.Local, "8080", "80")
+	tun2, _ := m.Create("t2", cfg, session.Local, "9090", "90")
 
 	mon := NewMonitor(m, 50*time.Millisecond)
 	mon.Start()
@@ -241,7 +234,7 @@ func TestMonitorMultipleTunnels(t *testing.T) {
 }
 
 func TestMonitorContextCancellation(t *testing.T) {
-	m := tunnel.NewManager(nil)
+	m := tunnel.NewManager(tunnel.Dependencies{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	mon := &Monitor{
@@ -263,15 +256,14 @@ func TestMonitorContextCancellation(t *testing.T) {
 func TestMonitorCalculatesSpeed(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
-	mockExec.ConnectFn = func(cfg *platform.SSHConfig, spec platform.ForwardSpec) (*testutil.MockConnection, error) {
+	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		return mockConn, nil
 	}
 
-	m := tunnel.NewManager(nil)
-	m.SetExecutor(mockExec)
+	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
 
-	cfg := &platform.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.Create("test", cfg, tunnel.Local, "8080", "80")
+	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
+	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 	mockConn.SetStats(0, 0)
 
 	mon := NewMonitor(m, 100*time.Millisecond)

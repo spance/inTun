@@ -5,14 +5,14 @@ import (
 	"errors"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 var errTunnelDeleted = errors.New("tunnel has been deleted")
 
 type detachedRuntime struct {
 	cancel       context.CancelFunc
-	conn         platform.Connection
+	conn         session.Connection
 	lastUpload   int64
 	lastDownload int64
 }
@@ -39,7 +39,7 @@ func (t *Tunnel) beginStart(cancel context.CancelFunc) (uint64, detachedRuntime,
 	return t.generation, previous, nil
 }
 
-func (t *Tunnel) installConnection(generation uint64, conn platform.Connection) (installed bool, connectedAt time.Time) {
+func (t *Tunnel) installConnection(generation uint64, conn session.Connection) (installed bool, connectedAt time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.deleted || t.generation != generation || t.status != StatusConnecting {
@@ -52,12 +52,12 @@ func (t *Tunnel) installConnection(generation uint64, conn platform.Connection) 
 		return true, time.Now()
 	case conn.Error() != "":
 		t.status = StatusError
-		t.failure = platform.ParseFailure(conn.Error())
+		t.failure = session.ParseFailure(conn.Error())
 	}
 	return true, time.Time{}
 }
 
-func (t *Tunnel) stopRuntime(status Status, failure *platform.Failure) detachedRuntime {
+func (t *Tunnel) stopRuntime(status Status, failure *session.Failure) detachedRuntime {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	previous := t.detachRuntimeLocked()
@@ -114,7 +114,7 @@ func (t *Tunnel) captureDetachedTotals(runtime detachedRuntime) {
 	t.mu.Unlock()
 }
 
-func (t *Tunnel) setFailure(generation uint64, failure *platform.Failure) bool {
+func (t *Tunnel) setFailure(generation uint64, failure *session.Failure) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.deleted || generation != 0 && t.generation != generation {
@@ -139,14 +139,14 @@ func (t *Tunnel) CheckStatus() time.Time {
 	}
 
 	var next Status
-	var failure *platform.Failure
+	var failure *session.Failure
 	switch status {
 	case StatusConnecting:
 		if conn.IsRunning() {
 			next = StatusRunning
 		} else if errMsg := conn.Error(); errMsg != "" {
 			next = StatusError
-			failure = platform.ParseFailure(errMsg)
+			failure = session.ParseFailure(errMsg)
 		} else {
 			return time.Time{}
 		}
@@ -155,9 +155,9 @@ func (t *Tunnel) CheckStatus() time.Time {
 			return time.Time{}
 		}
 		next = StatusError
-		failure = platform.ParseFailure(conn.Error())
+		failure = session.ParseFailure(conn.Error())
 		if failure == nil {
-			failure = &platform.Failure{Code: platform.FailureSSHConnectionLost, Detail: "connection stopped"}
+			failure = &session.Failure{Code: session.FailureSSHConnectionLost, Detail: "connection stopped"}
 		}
 	default:
 		return time.Time{}

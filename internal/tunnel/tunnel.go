@@ -5,18 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spance/intun/internal/platform"
-)
-
-type TunnelType = platform.TunnelType
-type NetworkProtocol = platform.NetworkProtocol
-
-const (
-	Local   TunnelType      = platform.Local
-	Remote  TunnelType      = platform.Remote
-	Dynamic TunnelType      = platform.Dynamic
-	TCP     NetworkProtocol = platform.TCP
-	UDP     NetworkProtocol = platform.UDP
+	"github.com/spance/intun/internal/session"
 )
 
 type Status int
@@ -46,12 +35,11 @@ func (s Status) String() string {
 type Snapshot struct {
 	ID            int
 	Name          string
-	SSHConfig     platform.SSHConfig
-	HasSSHConfig  bool
-	Forward       platform.ForwardSpec
+	Endpoint      session.Endpoint
+	Forward       session.ForwardSpec
 	Status        Status
 	Error         string
-	Failure       *platform.Failure
+	Failure       *session.Failure
 	CreatedAt     time.Time
 	UploadBytes   int64
 	DownloadBytes int64
@@ -64,12 +52,12 @@ type Snapshot struct {
 type Tunnel struct {
 	id            int
 	name          string
-	sshConfig     platform.SSHConfig
+	sshConfig     session.SSHConfig
 	hasSSHConfig  bool
-	forward       platform.ForwardSpec
+	forward       session.ForwardSpec
 	status        Status
-	conn          platform.Connection
-	failure       *platform.Failure
+	conn          session.Connection
+	failure       *session.Failure
 	createdAt     time.Time
 	uploadBytes   int64
 	downloadBytes int64
@@ -94,17 +82,17 @@ func (t *Tunnel) ID() int {
 	return t.id
 }
 
-func (t *Tunnel) SSHConfig() *platform.SSHConfig {
+func (t *Tunnel) SSHConfig() *session.SSHConfig {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if !t.hasSSHConfig {
-		return &platform.SSHConfig{}
+		return &session.SSHConfig{}
 	}
 	copy := t.sshConfig.Clone()
 	return &copy
 }
 
-func (t *Tunnel) ForwardSpec() platform.ForwardSpec {
+func (t *Tunnel) ForwardSpec() session.ForwardSpec {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.forward
@@ -113,7 +101,7 @@ func (t *Tunnel) ForwardSpec() platform.ForwardSpec {
 func (t *Tunnel) Snapshot() Snapshot {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	var failure *platform.Failure
+	var failure *session.Failure
 	if t.failure != nil {
 		copy := *t.failure
 		failure = &copy
@@ -121,8 +109,7 @@ func (t *Tunnel) Snapshot() Snapshot {
 	return Snapshot{
 		ID:            t.id,
 		Name:          t.name,
-		SSHConfig:     t.sshConfig.Clone(),
-		HasSSHConfig:  t.hasSSHConfig,
+		Endpoint:      t.sshConfig.Endpoint(),
 		Forward:       t.forward,
 		Status:        t.status,
 		Error:         failure.Error(),
@@ -135,28 +122,4 @@ func (t *Tunnel) Snapshot() Snapshot {
 		Latency:       t.latency,
 		LatencyKnown:  t.latencyKnown,
 	}
-}
-
-func (t *Tunnel) GetStatus() Status {
-	return t.Snapshot().Status
-}
-
-func (t *Tunnel) GetError() string {
-	return t.Snapshot().Error
-}
-
-type StatsSnapshot struct {
-	UploadBytes   int64
-	DownloadBytes int64
-}
-
-func (t *Tunnel) GetSnapshot() StatsSnapshot {
-	snapshot := t.Snapshot()
-	return StatsSnapshot{UploadBytes: snapshot.UploadBytes, DownloadBytes: snapshot.DownloadBytes}
-}
-
-func (t *Tunnel) GetConnection() platform.Connection {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return t.conn
 }

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -14,7 +14,7 @@ func (m Model) renderPromptModal(width int) ModalView {
 		return ModalView{}
 	}
 
-	if current.Type == platform.AuthRequestHostKey {
+	if current.Type == session.AuthRequestHostKey {
 		body := []string{"Unknown host key"}
 		if pending := m.authQueue.PendingCount(); pending > 0 {
 			body = append(body, fmt.Sprintf("%d more auth request(s) queued", pending))
@@ -38,7 +38,7 @@ func (m Model) renderPromptModal(width int) ModalView {
 	attempt := current.RetryCount + 1
 	mask := strings.Repeat("*", len([]rune(m.promptInput)))
 	promptLabel := "Password required"
-	if current.Type == platform.AuthRequestPassphrase {
+	if current.Type == session.AuthRequestPassphrase {
 		promptLabel = "Private key passphrase required"
 	}
 	body := []string{fmt.Sprintf("%s  attempt %d/3", promptLabel, attempt)}

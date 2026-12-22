@@ -4,7 +4,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 )
 
 func (m Model) handleQuitConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -37,7 +37,7 @@ func (m Model) handlePromptKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	var response AuthResponse
-	if current.Type == platform.AuthRequestHostKey {
+	if current.Type == session.AuthRequestHostKey {
 		switch msg.String() {
 		case "enter", "a":
 			response.Accept = true

@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	sftp "github.com/pkg/sftp"
 	"github.com/spance/intun/internal/logging"
+	"github.com/spance/intun/internal/session"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -25,7 +25,7 @@ type SSHConnection struct {
 	totalUpload   atomic.Int64
 	totalDownload atomic.Int64
 	knownHosts    *KnownHosts
-	authCtx       *AuthContext
+	authCtx       *session.AuthContext
 	cancel        context.CancelFunc
 	keepaliveStop chan struct{}
 	keepaliveMu   sync.Mutex
@@ -190,7 +190,7 @@ func (c *SSHConnection) failConnection(msg string) {
 	c.closeForwardResources()
 }
 
-func (c *SSHConnection) failForward(code FailureCode, op string, err error) {
+func (c *SSHConnection) failForward(code session.FailureCode, op string, err error) {
 	if err == nil {
 		return
 	}
@@ -200,7 +200,7 @@ func (c *SSHConnection) failForward(code FailureCode, op string, err error) {
 	if exited {
 		return
 	}
-	c.failConnection(NewFailure(code, op, err).Error())
+	c.failConnection(session.NewFailure(code, op, err).Error())
 }
 
 func (c *SSHConnection) closeForwardResources() {
@@ -226,15 +226,4 @@ func (c *SSHConnection) addForward(f io.Closer) bool {
 	c.forwards = append(c.forwards, f)
 	c.mu.Unlock()
 	return true
-}
-
-func (c *SSHConnection) NewSFTPClient() (interface{}, error) {
-	c.mu.RLock()
-	client := c.client
-	exited := c.exited
-	c.mu.RUnlock()
-	if exited || client == nil {
-		return nil, fmt.Errorf("SSH_CONNECTION_LOST: connection not available")
-	}
-	return sftp.NewClient(client)
 }

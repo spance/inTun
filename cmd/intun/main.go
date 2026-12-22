@@ -12,6 +12,8 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/logging"
 	"github.com/spance/intun/internal/monitor"
+	"github.com/spance/intun/internal/platform"
+	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tui"
 	"github.com/spance/intun/internal/tunnel"
 	"github.com/spance/intun/internal/udprelay"
@@ -43,15 +45,23 @@ func run() error {
 	defer logging.Close()
 	history := openTunnelHistory()
 	defer history.Close()
-	manager := tunnel.NewManager(nil)
-	manager.SetHistory(history)
+	prompts := tui.NewAuthPromptQueue()
+	manager := tunnel.NewManager(tunnel.Dependencies{
+		Executor: platform.NewExecutor(),
+		History:  history,
+		Auth: &session.AuthContext{
+			RequestChan:    prompts.RequestChan(),
+			CancelRequests: prompts.CancelAll,
+			Timeout:        30 * time.Second,
+		},
+	})
 	defer manager.StopAll()
 
 	mon := monitor.NewMonitor(manager, time.Second)
 	mon.Start()
 	defer mon.Stop()
 
-	model := tui.NewModel(hosts, manager, Version)
+	model := tui.NewModel(hosts, manager, prompts, Version)
 	p := tea.NewProgram(model)
 
 	finalModel, runErr := p.Run()
