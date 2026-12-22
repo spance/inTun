@@ -15,7 +15,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 )
 
-func TestAgentAuthMethodUsesConfiguredSocket(t *testing.T) {
+func TestAgentSignerSourceUsesConfiguredSocket(t *testing.T) {
 	tempDir, err := os.MkdirTemp("/tmp", "intun-agent-")
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +47,15 @@ func TestAgentAuthMethodUsesConfiguredSocket(t *testing.T) {
 		serveErr <- agent.ServeAgent(keyring, conn)
 	}()
 
-	method, closer, err := agentAuthMethod(socketPath)
+	source, closer, err := agentSignerSource(socketPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method == nil || closer == nil {
-		t.Fatal("agentAuthMethod should return an auth method and its connection")
+	if source == nil || closer == nil {
+		t.Fatal("missing signer source or agent connection")
+	}
+	if keys, err := source(); err != nil || len(keys) != 1 {
+		t.Fatalf("got %d agent identities: %v", len(keys), err)
 	}
 	if err := closer.Close(); err != nil {
 		t.Fatal(err)

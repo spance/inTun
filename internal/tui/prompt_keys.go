@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"unicode/utf8"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/platform"
 )
@@ -30,43 +32,40 @@ func (m Model) handlePromptKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	current := m.authQueue.Current()
 	if current == nil {
 		m.promptMode = false
+		m.promptInput = ""
 		return m, nil
 	}
 
-	switch msg.String() {
-	case "enter":
-		if current.Type == platform.AuthRequestHostKey {
-			m.authQueue.Complete(AuthResponse{Accept: true})
-		} else {
-			m.authQueue.Complete(AuthResponse{Accept: true, Password: m.promptInput})
+	var response AuthResponse
+	if current.Type == platform.AuthRequestHostKey {
+		switch msg.String() {
+		case "enter", "a":
+			response.Accept = true
+		case "r", "esc":
+		default:
+			return m, nil
 		}
-		m.promptMode = false
-		return m, m.pollAuthRequests()
-	case "a":
-		if current.Type == platform.AuthRequestHostKey {
-			m.authQueue.Complete(AuthResponse{Accept: true})
-			m.promptMode = false
-			return m, m.pollAuthRequests()
-		}
-		return m, nil
-	case "r", "esc":
-		m.authQueue.Complete(AuthResponse{Accept: false})
-		m.promptMode = false
-		return m, m.pollAuthRequests()
-	case "backspace":
-		if len(m.promptInput) > 0 {
-			m.promptInput = string([]rune(m.promptInput)[:len([]rune(m.promptInput))-1])
-		}
-		return m, nil
-	default:
-		if current.Type != platform.AuthRequestHostKey {
+	} else {
+		switch msg.String() {
+		case "enter":
+			response = AuthResponse{Accept: true, Password: m.promptInput}
+		case "esc":
+		case "backspace":
+			_, size := utf8.DecodeLastRuneInString(m.promptInput)
+			m.promptInput = m.promptInput[:len(m.promptInput)-size]
+			return m, nil
+		default:
 			key := msg.Key()
 			if key.Code == tea.KeySpace {
 				m.promptInput += " "
-			} else if key.Text != "" {
+			} else {
 				m.promptInput += key.Text
 			}
+			return m, nil
 		}
-		return m, nil
 	}
+	m.authQueue.Complete(response)
+	m.promptMode = false
+	m.promptInput = ""
+	return m, m.pollAuthRequests()
 }

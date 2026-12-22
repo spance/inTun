@@ -56,6 +56,41 @@ func TestClientRemoteFSReadCloseRename(t *testing.T) {
 	}
 }
 
+func TestSyncConflictPrunesOnlyBlockedSubtree(t *testing.T) {
+	fs := newFakeRemoteFS(map[string]fakeRemoteEntry{
+		"/src":                   fakeRemoteDir(),
+		"/src/bad":               fakeRemoteDir(),
+		"/src/bad/child":         fakeRemoteDir(),
+		"/src/bad/child/skipped": fakeRemoteFile("skip"),
+		"/src/bad-other":         fakeRemoteDir(),
+		"/src/bad-other/keep":    fakeRemoteFile("keep"),
+		"/src/top":               fakeRemoteFile("top"),
+	})
+	dst := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dst, "bad"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := newClientWithFS(fs)
+	defer client.Close()
+	plan, err := client.PlanDownloadDir(t.Context(), "/src", dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := client.ExecuteSyncPlan(t.Context(), plan, TransferOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"top": "top", "bad-other/keep": "keep"} {
+		data, err := os.ReadFile(filepath.Join(dst, name))
+		if err != nil || string(data) != want {
+			t.Errorf("sibling %s: got %q, err=%v", name, data, err)
+		}
+	}
+	if report.SkippedCount != 1 || report.Skipped[0].Path != "/src/bad" {
+		t.Fatalf("expected one diagnostic for the blocked subtree: %+v", report)
+	}
+}
+
 func TestDownloadDirCopiesRegularFilesAndSkipsRemoteSpecials(t *testing.T) {
 	remote := newFakeRemoteFS(map[string]fakeRemoteEntry{
 		"/src":                fakeRemoteDir(),

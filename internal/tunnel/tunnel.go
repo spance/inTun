@@ -100,7 +100,7 @@ func (t *Tunnel) SSHConfig() *platform.SSHConfig {
 	if !t.hasSSHConfig {
 		return &platform.SSHConfig{}
 	}
-	copy := t.sshConfig
+	copy := t.sshConfig.Clone()
 	return &copy
 }
 
@@ -121,7 +121,7 @@ func (t *Tunnel) Snapshot() Snapshot {
 	return Snapshot{
 		ID:            t.id,
 		Name:          t.name,
-		SSHConfig:     t.sshConfig,
+		SSHConfig:     t.sshConfig.Clone(),
 		HasSSHConfig:  t.hasSSHConfig,
 		Forward:       t.forward,
 		Status:        t.status,

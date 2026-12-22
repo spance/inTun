@@ -21,6 +21,7 @@ func (e *SSHExecutor) getAuthMethods(cfg *SSHConfig, authCtx *AuthContext, id in
 		return nil, nil, errors.New("no SSH configuration")
 	}
 	var methods []ssh.AuthMethod
+	var signers []ssh.Signer
 	var closers []io.Closer
 	var authErrors []string
 
@@ -28,19 +29,33 @@ func (e *SSHExecutor) getAuthMethods(cfg *SSHConfig, authCtx *AuthContext, id in
 		path := expandSSHPath(identityFile, cfg)
 		key, err := e.loadPrivateKeyWithPrompt(path, authCtx, id, cfg.User, cfg.Host)
 		if err == nil {
-			methods = append(methods, ssh.PublicKeys(key))
+			signers = append(signers, key)
 		} else {
 			authErrors = append(authErrors, fmt.Sprintf("%s: %v", path, err))
 		}
 	}
 
+	var agentKeys func() ([]ssh.Signer, error)
 	if !cfg.IdentitiesOnly {
-		if method, closer, err := agentAuthMethod(expandSSHPath(cfg.IdentityAgent, cfg)); err == nil && method != nil {
-			methods = append(methods, method)
+		if source, closer, err := agentSignerSource(expandSSHPath(cfg.IdentityAgent, cfg)); err == nil && source != nil {
+			agentKeys = source
 			closers = append(closers, closer)
 		} else if err != nil {
 			authErrors = append(authErrors, "ssh-agent: "+err.Error())
 		}
+	}
+
+	// SSH tries each method name once. File and agent keys share one publickey method.
+	if agentKeys != nil {
+		methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			keys, err := agentKeys()
+			if err != nil && len(signers) == 0 {
+				return nil, err
+			}
+			return append(signers, keys...), nil
+		}))
+	} else if len(signers) != 0 {
+		methods = append(methods, ssh.PublicKeys(signers...))
 	}
 
 	if authCtx != nil && authCtx.RequestChan != nil {
@@ -98,7 +113,7 @@ func identityFilesForConfig(cfg *SSHConfig) []string {
 	return files
 }
 
-func agentAuthMethod(identityAgent string) (ssh.AuthMethod, io.Closer, error) {
+func agentSignerSource(identityAgent string) (func() ([]ssh.Signer, error), io.Closer, error) {
 	socket := strings.TrimSpace(identityAgent)
 	switch {
 	case strings.EqualFold(socket, "none"):
@@ -116,7 +131,7 @@ func agentAuthMethod(identityAgent string) (ssh.AuthMethod, io.Closer, error) {
 		return nil, nil, err
 	}
 	agentClient := agent.NewClient(conn)
-	return ssh.PublicKeysCallback(agentClient.Signers), conn, nil
+	return agentClient.Signers, conn, nil
 }
 
 func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *AuthContext, id int, user, host string) (ssh.Signer, error) {

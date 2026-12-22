@@ -82,12 +82,15 @@ func TestPassphrasePromptAcceptsText(t *testing.T) {
 	m.authQueue.requestChan <- request
 	m.authQueue.Poll()
 	m = updateModel(m, authRequestMsg{request: request})
-	m = updateModel(m, keyMsg("s3cret"))
+	const input = "a s3cret"
+	for _, r := range input {
+		m = updateModel(m, keyMsg(string(r)))
+	}
 	m = updateModel(m, keyEnter())
 	select {
 	case got := <-response:
-		if !got.Accept || got.Password != "s3cret" {
-			t.Fatalf("passphrase response = %#v", got)
+		if !got.Accept || got.Password != input {
+			t.Fatalf("passphrase accepted=%v length=%d", got.Accept, len(got.Password))
 		}
 	default:
 		t.Fatal("passphrase response was not delivered")

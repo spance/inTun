@@ -25,15 +25,6 @@ type testSSHServer struct {
 func startTestSSHServer(t *testing.T, root string) *testSSHServer {
 	t.Helper()
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &testSSHServer{
-		listener: listener,
-		root:     root,
-		done:     make(chan struct{}),
-	}
 	config := &ssh.ServerConfig{
 		PasswordCallback: func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 			if conn.User() == "testuser" && string(password) == "testpass" {
@@ -43,7 +34,20 @@ func startTestSSHServer(t *testing.T, root string) *testSSHServer {
 		},
 	}
 	config.AddHostKey(newIntegrationSigner(t))
+	return startSSHServerWithConfig(t, root, config)
+}
 
+func startSSHServerWithConfig(t *testing.T, root string, config *ssh.ServerConfig) *testSSHServer {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &testSSHServer{
+		listener: listener,
+		root:     root,
+		done:     make(chan struct{}),
+	}
 	go server.serve(config)
 	t.Cleanup(func() {
 		_ = listener.Close()

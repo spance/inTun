@@ -3,19 +3,35 @@ package platform
 import (
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestProxyTCPPreservesHalfCloseResponse(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { checkHalfClose(t, false) })
+	t.Run("counted", func(t *testing.T) { checkHalfClose(t, true) })
+}
+
+func checkHalfClose(t *testing.T, counted bool) {
 	leftProxy, leftPeer := tcpConnectionPair(t)
 	rightProxy, rightPeer := tcpConnectionPair(t)
 	defer leftPeer.Close()
 	defer rightPeer.Close()
+	for _, c := range []*net.TCPConn{leftPeer, rightPeer} {
+		if err := c.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var uploaded, downloaded atomic.Int64
+	var target net.Conn = rightProxy
+	if counted {
+		target = NewCountedConn(rightProxy, &uploaded, &downloaded)
+	}
 
 	done := make(chan struct{})
 	go func() {
-		proxyTCP(leftProxy, rightProxy)
+		proxyTCP(leftProxy, target)
 		close(done)
 	}()
 
@@ -50,6 +66,9 @@ func TestProxyTCPPreservesHalfCloseResponse(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("proxy did not exit after both half-closes")
+	}
+	if counted && (uploaded.Load() != 7 || downloaded.Load() != 8) {
+		t.Fatalf("counted %d/%d bytes", uploaded.Load(), downloaded.Load())
 	}
 }
 

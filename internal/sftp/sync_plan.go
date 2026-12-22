@@ -97,43 +97,46 @@ func (s *Client) ExecuteSyncPlan(ctx context.Context, plan SyncPlan, options Tra
 	}
 	defer operationDone()
 
-	blockedDirectories := make([]string, 0)
+	blocked := newBlockedTargets(plan.Direction)
 	for _, directory := range plan.Directories {
 		if err := checkCanceled(ctx); err != nil {
 			return report, err
+		}
+		if blocked.contains(directory.Target) {
+			continue
 		}
 		if plan.Direction == SyncUpload {
 			info, exists, inspectErr := s.remoteExistingInfo(ctx, directory.Target)
 			if inspectErr != nil {
 				report.addSkipped(directory.Source, fmt.Sprintf("inspect remote directory %s: %v", directory.Target, inspectErr))
-				blockedDirectories = append(blockedDirectories, directory.Target)
+				blocked.add(directory.Target)
 				continue
 			}
 			if exists && !info.IsDir() {
 				report.addSkipped(directory.Source, fmt.Sprintf("target exists as %s", existingItemKind(info)))
-				blockedDirectories = append(blockedDirectories, directory.Target)
+				blocked.add(directory.Target)
 				continue
 			}
 			if err := s.client.MkdirAll(directory.Target); err != nil {
 				report.addSkipped(directory.Source, fmt.Sprintf("create remote directory %s: %v", directory.Target, err))
-				blockedDirectories = append(blockedDirectories, directory.Target)
+				blocked.add(directory.Target)
 			}
 			continue
 		}
 		info, inspectErr := os.Lstat(directory.Target)
 		if inspectErr == nil && !info.IsDir() {
 			report.addSkipped(directory.Source, fmt.Sprintf("target exists as %s", existingItemKind(info)))
-			blockedDirectories = append(blockedDirectories, directory.Target)
+			blocked.add(directory.Target)
 			continue
 		}
 		if inspectErr != nil && !os.IsNotExist(inspectErr) {
 			report.addSkipped(directory.Source, fmt.Sprintf("inspect local directory %s: %v", directory.Target, inspectErr))
-			blockedDirectories = append(blockedDirectories, directory.Target)
+			blocked.add(directory.Target)
 			continue
 		}
 		if err := os.MkdirAll(directory.Target, 0755); err != nil {
 			report.addSkipped(directory.Source, fmt.Sprintf("create local directory %s: %v", directory.Target, err))
-			blockedDirectories = append(blockedDirectories, directory.Target)
+			blocked.add(directory.Target)
 		}
 	}
 
@@ -142,7 +145,7 @@ func (s *Client) ExecuteSyncPlan(ctx context.Context, plan SyncPlan, options Tra
 		if err := checkCanceled(ctx); err != nil {
 			return report, err
 		}
-		if targetUnderBlockedDirectory(plan.Direction, file.Target, blockedDirectories) {
+		if blocked.contains(file.Target) {
 			continue
 		}
 		var copyErr error
@@ -166,27 +169,39 @@ func (s *Client) ExecuteSyncPlan(ctx context.Context, plan SyncPlan, options Tra
 	return report, nil
 }
 
-func targetUnderBlockedDirectory(direction SyncDirection, target string, blocked []string) bool {
-	for _, directory := range blocked {
-		if direction == SyncUpload {
-			target = pathpkg.Clean(target)
-			directory = pathpkg.Clean(directory)
-			if target == directory || len(target) > len(directory) && target[:len(directory)] == directory && target[len(directory)] == '/' {
-				return true
-			}
-			continue
-		}
-		target = filepath.Clean(target)
-		directory = filepath.Clean(directory)
-		rel, err := filepath.Rel(directory, target)
-		if err == nil && rel != ".." && rel != "." && !filepath.IsAbs(rel) {
-			return true
-		}
-		if target == directory {
-			return true
-		}
+// Directory plans are parent-first. A failed parent excludes its subtree, never siblings.
+type blockedTargets struct {
+	paths  map[string]struct{}
+	clean  func(string) string
+	parent func(string) string
+}
+
+func newBlockedTargets(direction SyncDirection) blockedTargets {
+	b := blockedTargets{paths: make(map[string]struct{}), clean: filepath.Clean, parent: filepath.Dir}
+	if direction == SyncUpload {
+		b.clean, b.parent = pathpkg.Clean, pathpkg.Dir
 	}
-	return false
+	return b
+}
+
+func (b blockedTargets) add(dir string) {
+	b.paths[b.clean(dir)] = struct{}{}
+}
+
+func (b blockedTargets) contains(target string) bool {
+	if len(b.paths) == 0 {
+		return false
+	}
+	for current := b.clean(target); ; {
+		if _, ok := b.paths[current]; ok {
+			return true
+		}
+		parent := b.parent(current)
+		if parent == current {
+			return false
+		}
+		current = parent
+	}
 }
 
 func (s *Client) planRemoteEntry(ctx context.Context, rootRemoteDir, remotePath, localRoot string, seen map[string]struct{}, plan *SyncPlan) error {

@@ -83,7 +83,7 @@ func (m *Manager) CreateWithProtocol(name string, cfg *platform.SSHConfig, tunne
 		createdAt: time.Now(),
 	}
 	if cfg != nil {
-		t.sshConfig = *cfg
+		t.sshConfig = cfg.Clone()
 		t.hasSSHConfig = true
 	}
 	m.nextID++

@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -126,6 +127,15 @@ type SSHConfig struct {
 	IdentityAgent  string
 	IdentitiesOnly bool
 	ProxyJumps     []SSHConfig
+}
+
+func (cfg SSHConfig) Clone() SSHConfig {
+	cfg.IdentityFiles = slices.Clone(cfg.IdentityFiles)
+	cfg.ProxyJumps = slices.Clone(cfg.ProxyJumps)
+	for i := range cfg.ProxyJumps {
+		cfg.ProxyJumps[i] = cfg.ProxyJumps[i].Clone()
+	}
+	return cfg
 }
 
 type Connection interface {
