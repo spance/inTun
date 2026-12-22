@@ -70,6 +70,7 @@ type Tunnel struct {
 	cancel           context.CancelFunc
 	uploadBase       int64
 	downloadBase     int64
+	lastSample       time.Time
 	lastConnUpload   int64
 	lastConnDownload int64
 	deleted          bool

@@ -1595,10 +1595,11 @@ func TestSampleTunnelTrafficCapsHistoryAndDropsStaleIDs(t *testing.T) {
 	m.trafficHist = map[int][]int64{999: []int64{1, 2, 3}}
 
 	var total int64
+	start := time.Now()
 	for i := int64(0); i < 125; i++ {
 		total += i
 		conn.SetStats(total, total)
-		m.manager.Refresh(false, time.Second)
+		m.manager.Sample(start.Add(time.Duration(i) * time.Second))
 		m.sampleTunnelTraffic()
 	}
 

@@ -24,7 +24,7 @@ func (udpForwarder) Start(conn *SSHConnection, spec session.ForwardSpec) error {
 	exited := conn.exited
 	conn.mu.RUnlock()
 	if exited || client == nil {
-		return fmt.Errorf("UDP_RELAY_FAILED: SSH connection not available")
+		return session.NewFailure(session.FailureUDPRelay, "start UDP", fmt.Errorf("SSH connection not available"))
 	}
 
 	switch spec.Type {
@@ -40,25 +40,25 @@ func (udpForwarder) Start(conn *SSHConnection, spec session.ForwardSpec) error {
 func startLocalUDPForward(conn *SSHConnection, client *ssh.Client, spec session.ForwardSpec) error {
 	listenAddr, err := net.ResolveUDPAddr("udp", udpForwardAddr(spec.LocalAddr))
 	if err != nil {
-		return fmt.Errorf("UDP_LISTEN_FAILED: resolve %s: %w", spec.LocalAddr, err)
+		return session.NewFailure(session.FailureUDPListen, "start UDP", fmt.Errorf("resolve %s: %w", spec.LocalAddr, err))
 	}
 	listener, err := net.ListenUDP("udp", listenAddr)
 	if err != nil {
-		return fmt.Errorf("UDP_LISTEN_FAILED: %w", err)
+		return session.NewFailure(session.FailureUDPListen, "start UDP", err)
 	}
 
 	remote, err := startRemoteUDPRelay(client, "target", spec.RemoteAddr)
 	if err != nil {
 		_ = listener.Close()
-		return err
+		return session.NewFailure(session.FailureUDPRelay, "start remote relay", err)
 	}
 	transport := newCountingFrameTransport(remote.transport, &conn.totalUpload, &conn.totalDownload)
 	peer := udprelay.NewPeerRelay(listener, transport, udprelay.RelayOptions{}, localPeerHooks())
 	runtime := newUDPForwardRuntime(remote.session, listener, "", peer.Serve, func(err error) {
-		conn.failConnection("UDP_RELAY_FAILED: " + err.Error())
+		conn.fail(session.NewFailure(session.FailureUDPRelay, "relay", err))
 	})
 	if !conn.addForward(runtime) {
-		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before UDP forward started")
+		return session.NewFailure(session.FailureSSHConnectionLost, "start UDP", fmt.Errorf("connection stopped before UDP forward started"))
 	}
 	sshLog.Info("local UDP forward listening", "listen", listener.LocalAddr().String(), "target", udpForwardAddr(spec.RemoteAddr))
 	runtime.start()
@@ -68,11 +68,11 @@ func startLocalUDPForward(conn *SSHConnection, client *ssh.Client, spec session.
 func startRemoteUDPForward(conn *SSHConnection, client *ssh.Client, spec session.ForwardSpec) error {
 	localTarget := udpForwardAddr(spec.LocalAddr)
 	if _, err := net.ResolveUDPAddr("udp", localTarget); err != nil {
-		return fmt.Errorf("UDP_TARGET_FAILED: resolve %s: %w", spec.LocalAddr, err)
+		return session.NewFailure(session.FailureUDPTarget, "start UDP", fmt.Errorf("resolve %s: %w", spec.LocalAddr, err))
 	}
 	remote, err := startRemoteUDPRelay(client, "listen", spec.RemoteAddr)
 	if err != nil {
-		return err
+		return session.NewFailure(session.FailureUDPRelay, "start remote relay", err)
 	}
 	transport := newCountingFrameTransport(remote.transport, &conn.totalUpload, &conn.totalDownload)
 	logLimiter := logging.NewRateLimiter(5 * time.Second)
@@ -90,10 +90,10 @@ func startRemoteUDPForward(conn *SSHConnection, client *ssh.Client, spec session
 		boundAddr = udpForwardAddr(spec.RemoteAddr)
 	}
 	runtime := newUDPForwardRuntime(remote.session, nil, boundAddr, serveTarget, func(err error) {
-		conn.failConnection("UDP_RELAY_FAILED: " + err.Error())
+		conn.fail(session.NewFailure(session.FailureUDPRelay, "relay", err))
 	})
 	if !conn.addForward(runtime) {
-		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before remote UDP forward started")
+		return session.NewFailure(session.FailureSSHConnectionLost, "start UDP", fmt.Errorf("connection stopped before remote UDP forward started"))
 	}
 	sshLog.Info("remote UDP forward listening", "listen", boundAddr, "target", localTarget)
 	runtime.start()
@@ -125,17 +125,17 @@ type remoteUDPRelay struct {
 func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRelay, error) {
 	session, err := client.NewSession()
 	if err != nil {
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: create remote session: %w", err)
+		return nil, fmt.Errorf("create remote session: %w", err)
 	}
 	stdin, err := session.StdinPipe()
 	if err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: open relay input: %w", err)
+		return nil, fmt.Errorf("open relay input: %w", err)
 	}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: open relay output: %w", err)
+		return nil, fmt.Errorf("open relay output: %w", err)
 	}
 	stderr := newBoundedBuffer(4096)
 	session.Stderr = stderr
@@ -143,7 +143,7 @@ func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRe
 	command := fmt.Sprintf("intun relay udp %s --address-token %s", mode, addressToken)
 	if err := session.Start(command); err != nil {
 		_ = session.Close()
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: start remote relay: %w", err)
+		return nil, fmt.Errorf("start remote relay: %w", err)
 	}
 
 	transport := udprelay.NewStreamTransport(stdout, stdin, session)
@@ -151,17 +151,17 @@ func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRe
 	if err != nil {
 		_ = transport.Close()
 		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return nil, fmt.Errorf("UDP_RELAY_FAILED: %w: %s", err, detail)
+			return nil, fmt.Errorf("%w: %s", err, detail)
 		}
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: %w", err)
+		return nil, err
 	}
 	if ready.Type == udprelay.FrameError {
 		_ = transport.Close()
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: %s", strings.TrimSpace(string(ready.Payload)))
+		return nil, fmt.Errorf("%s", strings.TrimSpace(string(ready.Payload)))
 	}
 	if ready.Type != udprelay.FrameReady {
 		_ = transport.Close()
-		return nil, fmt.Errorf("UDP_RELAY_FAILED: unexpected startup frame %d", ready.Type)
+		return nil, fmt.Errorf("unexpected startup frame %d", ready.Type)
 	}
 	return &remoteUDPRelay{session: session, transport: transport, ready: ready}, nil
 }

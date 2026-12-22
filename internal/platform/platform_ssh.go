@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"time"
 
@@ -45,28 +44,28 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 	if conn.authCtx != nil && conn.authCtx.Cancel != nil {
 		select {
 		case <-conn.authCtx.Cancel.Done():
-			conn.setError("cancelled")
+			conn.fail(session.NewFailure(session.FailureCancelled, "connect", context.Canceled))
 			return
 		default:
 		}
 	}
 	if err := spec.Validate(); err != nil {
-		conn.setError("INVALID_FORWARD: " + err.Error())
+		conn.fail(session.NewFailure(session.FailureInvalidForward, "validate", err))
 		return
 	}
 
 	if cfg == nil {
-		conn.setError("SSH_CONNECTION_FAILED: no SSH configuration provided")
+		conn.fail(session.NewFailure(session.FailureSSHConnection, "connect", errors.New("no SSH configuration provided")))
 		return
 	}
 	if cfg.Host == "" {
-		conn.setError("SSH_CONNECTION_FAILED: no host specified")
+		conn.fail(session.NewFailure(session.FailureSSHConnection, "connect", errors.New("no host specified")))
 		return
 	}
 
 	knownHosts, err := NewKnownHosts()
 	if err != nil {
-		conn.setError(fmt.Sprintf("KNOWN_HOSTS_ERROR: %v", err))
+		conn.fail(session.NewFailure(session.FailureKnownHosts, "load host keys", err))
 		return
 	}
 	conn.knownHosts = knownHosts
@@ -80,7 +79,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 		jump, dialErr := e.dialSSHClient(conn.authCtx.Cancel, conn.authCtx, &jumpCfg, knownHosts, upstream)
 		if dialErr != nil {
 			closeSSHClients(jumps)
-			conn.setError(fmt.Sprintf("SSH_CONNECTION_FAILED: ProxyJump %s: %v", jumpCfg.Host, dialErr))
+			conn.fail(session.WrapFailure(session.FailureSSHConnection, "proxy jump", fmt.Errorf("ProxyJump %s: %w", jumpCfg.Host, dialErr)))
 			return
 		}
 		jumps = append(jumps, jump)
@@ -90,7 +89,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 	client, err := e.dialSSHClient(conn.authCtx.Cancel, conn.authCtx, cfg, knownHosts, upstream)
 	if err != nil {
 		closeSSHClients(jumps)
-		conn.setError(fmt.Sprintf("SSH_CONNECTION_FAILED:%s: %v", cfg.Host, err))
+		conn.fail(session.WrapFailure(session.FailureSSHConnection, "connect", fmt.Errorf("%s: %w", cfg.Host, err)))
 		return
 	}
 	conn.mu.Lock()
@@ -110,24 +109,17 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 	go conn.sendKeepalive()
 
 	if err := e.startForward(conn, spec); err != nil {
-		conn.failConnection(err.Error())
+		conn.fail(session.WrapFailure(session.FailureSSHConnection, "start forward", err))
 		return
 	}
 	conn.setReady()
 
 	go func() {
 		err := client.Wait()
-		if err != nil {
-			sshLog.Warn("connection closed",
-				"user", cfg.User,
-				"host", cfg.Host,
-				"port", cfg.Port,
-				slog.Any("error", err),
-			)
-			conn.setConnectionLost("SSH_CONNECTION_LOST: " + err.Error())
-			return
+		if err == nil {
+			err = errors.New("connection closed")
 		}
-		conn.setConnectionLost("SSH_CONNECTION_LOST: connection closed")
+		conn.fail(session.NewFailure(session.FailureSSHConnectionLost, "wait", err))
 	}()
 }
 

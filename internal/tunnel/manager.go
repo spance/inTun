@@ -113,7 +113,7 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 	conn, err := executor.Connect(&authCopy, cfg, t.ForwardSpec())
 	if err != nil {
 		cancel()
-		failure := session.FailureFromError(fmt.Errorf("failed to connect: %w", err))
+		failure := session.WrapFailure(session.FailureSSHConnection, "connect", err)
 		t.setFailure(generation, failure)
 		return err
 	}
@@ -123,13 +123,14 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 		t.setFailure(generation, session.NewFailure(session.FailureSSHConnection, "connect", err))
 		return err
 	}
-	installed, connectedAt := t.installConnection(generation, conn)
-	if !installed {
+	if !t.installConnection(generation, conn) {
 		cancel()
 		_ = conn.Stop()
 		return context.Canceled
 	}
-	m.rememberReady(t, connectedAt)
+	conn.Observe(func(state session.State) {
+		m.rememberReady(t, t.transition(generation, state))
+	})
 	return nil
 }
 
@@ -225,13 +226,12 @@ func (m *Manager) List() []Snapshot {
 	return snapshots
 }
 
-func (m *Manager) Refresh(shouldPing bool, interval time.Duration) {
+func (m *Manager) Sample(now time.Time) {
 	m.mu.RLock()
 	tunnels := append([]*Tunnel(nil), m.tunnels...)
 	m.mu.RUnlock()
 	for _, t := range tunnels {
-		m.rememberReady(t, t.CheckStatus())
-		t.refreshStats(shouldPing, interval)
+		t.refreshStats(now)
 	}
 }
 

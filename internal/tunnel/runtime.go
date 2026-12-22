@@ -32,29 +32,39 @@ func (t *Tunnel) beginStart(cancel context.CancelFunc) (uint64, detachedRuntime,
 	t.downloadBase = t.downloadBytes
 	t.lastConnUpload = 0
 	t.lastConnDownload = 0
-	t.uploadSpeed = 0
-	t.downloadSpeed = 0
-	t.latency = 0
-	t.latencyKnown = false
+	t.resetMetrics()
 	return t.generation, previous, nil
 }
 
-func (t *Tunnel) installConnection(generation uint64, conn session.Connection) (installed bool, connectedAt time.Time) {
+func (t *Tunnel) installConnection(generation uint64, conn session.Connection) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.deleted || t.generation != generation || t.status != StatusConnecting {
-		return false, time.Time{}
+		return false
 	}
 	t.conn = conn
-	switch {
-	case conn.IsRunning():
-		t.status = StatusRunning
-		return true, time.Now()
-	case conn.Error() != "":
-		t.status = StatusError
-		t.failure = session.ParseFailure(conn.Error())
+	return true
+}
+
+// A delayed callback can neither revive a stopped run nor replace its terminal error.
+func (t *Tunnel) transition(generation uint64, state session.State) time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.deleted || t.generation != generation || t.conn == nil || t.status == StatusError {
+		return time.Time{}
 	}
-	return true, time.Time{}
+	var connectedAt time.Time
+	if t.status == StatusConnecting && !state.ReadyAt.IsZero() {
+		t.status = StatusRunning
+		t.lastSample = state.ReadyAt
+		connectedAt = state.ReadyAt
+	}
+	if state.Failure != nil {
+		t.status = StatusError
+		t.failure = state.Failure
+		t.resetMetrics()
+	}
+	return connectedAt
 }
 
 func (t *Tunnel) stopRuntime(status Status, failure *session.Failure) detachedRuntime {
@@ -64,10 +74,7 @@ func (t *Tunnel) stopRuntime(status Status, failure *session.Failure) detachedRu
 	t.generation++
 	t.status = status
 	t.failure = failure
-	t.uploadSpeed = 0
-	t.downloadSpeed = 0
-	t.latency = 0
-	t.latencyKnown = false
+	t.resetMetrics()
 	return previous
 }
 
@@ -79,10 +86,7 @@ func (t *Tunnel) deleteRuntime() detachedRuntime {
 	t.deleted = true
 	t.status = StatusStopped
 	t.failure = nil
-	t.uploadSpeed = 0
-	t.downloadSpeed = 0
-	t.latency = 0
-	t.latencyKnown = false
+	t.resetMetrics()
 	return previous
 }
 
@@ -103,8 +107,8 @@ func (t *Tunnel) captureDetachedTotals(runtime detachedRuntime) {
 		return
 	}
 	up, down := runtime.conn.GetStats()
-	deltaUp := max64(0, up-runtime.lastUpload)
-	deltaDown := max64(0, down-runtime.lastDownload)
+	deltaUp := max(0, up-runtime.lastUpload)
+	deltaDown := max(0, down-runtime.lastDownload)
 
 	t.mu.Lock()
 	t.uploadBytes += deltaUp
@@ -122,108 +126,6 @@ func (t *Tunnel) setFailure(generation uint64, failure *session.Failure) bool {
 	}
 	t.status = StatusError
 	t.failure = failure
-	t.uploadSpeed = 0
-	t.downloadSpeed = 0
+	t.resetMetrics()
 	return true
-}
-
-// CheckStatus returns the time of a new transition to Running, if any.
-func (t *Tunnel) CheckStatus() time.Time {
-	t.mu.RLock()
-	status := t.status
-	conn := t.conn
-	generation := t.generation
-	t.mu.RUnlock()
-	if conn == nil {
-		return time.Time{}
-	}
-
-	var next Status
-	var failure *session.Failure
-	switch status {
-	case StatusConnecting:
-		if conn.IsRunning() {
-			next = StatusRunning
-		} else if errMsg := conn.Error(); errMsg != "" {
-			next = StatusError
-			failure = session.ParseFailure(errMsg)
-		} else {
-			return time.Time{}
-		}
-	case StatusRunning:
-		if conn.IsRunning() {
-			return time.Time{}
-		}
-		next = StatusError
-		failure = session.ParseFailure(conn.Error())
-		if failure == nil {
-			failure = &session.Failure{Code: session.FailureSSHConnectionLost, Detail: "connection stopped"}
-		}
-	default:
-		return time.Time{}
-	}
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.deleted && t.generation == generation && t.conn == conn && t.status == status {
-		t.status = next
-		t.failure = failure
-		if next == StatusRunning {
-			return time.Now()
-		}
-	}
-	return time.Time{}
-}
-
-func (t *Tunnel) refreshStats(shouldPing bool, interval time.Duration) {
-	t.mu.RLock()
-	if t.status != StatusRunning || t.conn == nil {
-		t.mu.RUnlock()
-		return
-	}
-	conn := t.conn
-	generation := t.generation
-	t.mu.RUnlock()
-
-	var latency time.Duration
-	if shouldPing {
-		latency = conn.Ping()
-	}
-	up, down := conn.GetStats()
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.deleted || t.generation != generation || t.conn != conn || t.status != StatusRunning {
-		return
-	}
-	if interval <= 0 {
-		interval = time.Second
-	}
-	if up < t.lastConnUpload {
-		t.uploadBase = t.uploadBytes
-		t.lastConnUpload = 0
-	}
-	if down < t.lastConnDownload {
-		t.downloadBase = t.downloadBytes
-		t.lastConnDownload = 0
-	}
-	deltaUp := up - t.lastConnUpload
-	deltaDown := down - t.lastConnDownload
-	t.uploadBytes = t.uploadBase + up
-	t.downloadBytes = t.downloadBase + down
-	t.uploadSpeed = max64(0, int64(float64(deltaUp)*float64(time.Second)/float64(interval)))
-	t.downloadSpeed = max64(0, int64(float64(deltaDown)*float64(time.Second)/float64(interval)))
-	t.lastConnUpload = up
-	t.lastConnDownload = down
-	if shouldPing {
-		t.latency = latency
-		t.latencyKnown = latency > 0
-	}
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

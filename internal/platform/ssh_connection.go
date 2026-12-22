@@ -2,9 +2,7 @@ package platform
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,9 +14,10 @@ import (
 
 type SSHConnection struct {
 	client        *ssh.Client
-	lastError     string
+	state         session.State
+	observe       func(session.State)
 	exited        bool
-	ready         bool
+	latency       atomic.Int64
 	mu            sync.RWMutex
 	stopOnce      sync.Once
 	forwards      []io.Closer
@@ -33,22 +32,20 @@ type SSHConnection struct {
 
 var sshLog = logging.Default().With("component", "ssh")
 
-const sshKeepaliveTimeout = 5 * time.Second
-
 func (c *SSHConnection) Stop() error {
 	var err error
 	c.stopOnce.Do(func() {
-		if c.cancel != nil {
-			c.cancel()
-		}
 		c.mu.Lock()
 		keepaliveStop := c.keepaliveStop
 		forwards := append([]io.Closer(nil), c.forwards...)
 		client := c.client
 		c.exited = true
-		c.ready = false
+		c.observe = nil
 		c.mu.Unlock()
 
+		if c.cancel != nil {
+			c.cancel()
+		}
 		if keepaliveStop != nil {
 			close(keepaliveStop)
 		}
@@ -62,158 +59,55 @@ func (c *SSHConnection) Stop() error {
 	return err
 }
 
-func (c *SSHConnection) IsRunning() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.ready && !c.exited
-}
-
-func (c *SSHConnection) Error() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.lastError
-}
-
 func (c *SSHConnection) GetStats() (int64, int64) {
 	return c.totalUpload.Load(), c.totalDownload.Load()
 }
 
-func (c *SSHConnection) Ping() time.Duration {
-	latency, err := c.sendKeepaliveRequest()
-	if err != nil {
-		c.setConnectionLost("SSH_KEEPALIVE_FAILED: " + err.Error())
-		return 0
+func (c *SSHConnection) Observe(notify func(session.State)) {
+	c.mu.Lock()
+	if !c.exited {
+		c.observe = notify
 	}
-	return latency
-}
-
-func (c *SSHConnection) sendKeepalive() {
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-c.keepaliveStop:
-			return
-		case <-ticker.C:
-			_, err := c.sendKeepaliveRequest()
-			if err != nil {
-				if c.setConnectionLost("SSH_KEEPALIVE_FAILED: " + err.Error()) {
-					sshLog.Warn("keepalive failed", slog.Any("error", err))
-				}
-				return
-			}
-		}
-	}
-}
-
-type globalRequester interface {
-	SendRequest(name string, wantReply bool, payload []byte) (bool, []byte, error)
-}
-
-func (c *SSHConnection) sendKeepaliveRequest() (time.Duration, error) {
-	c.keepaliveMu.Lock()
-	defer c.keepaliveMu.Unlock()
-
-	c.mu.RLock()
-	if c.exited || c.client == nil {
-		c.mu.RUnlock()
-		return 0, fmt.Errorf("connection not available")
-	}
-	client := c.client
-	c.mu.RUnlock()
-	return sendGlobalRequestWithTimeout(client, client.Close, sshKeepaliveTimeout)
-}
-
-func sendGlobalRequestWithTimeout(requester globalRequester, closeRequest func() error, timeout time.Duration) (time.Duration, error) {
-	if requester == nil {
-		return 0, fmt.Errorf("requester is not available")
-	}
-	if timeout <= 0 {
-		timeout = sshKeepaliveTimeout
-	}
-	start := time.Now()
-	result := make(chan error, 1)
-	go func() {
-		_, _, err := requester.SendRequest("keepalive@openssh.org", true, nil)
-		result <- err
-	}()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case err := <-result:
-		if err != nil {
-			return 0, err
-		}
-		return time.Since(start), nil
-	case <-timer.C:
-		if closeRequest != nil {
-			_ = closeRequest()
-		}
-		return 0, fmt.Errorf("request timed out after %s", timeout)
+	state := c.state
+	c.mu.Unlock()
+	if state.Failure != nil || !state.ReadyAt.IsZero() {
+		notify(state)
 	}
 }
 
 func (c *SSHConnection) setReady() {
 	c.mu.Lock()
-	if !c.exited && c.lastError == "" {
-		c.ready = true
-	}
-	c.mu.Unlock()
-}
-
-func (c *SSHConnection) setError(msg string) {
-	c.mu.Lock()
-	c.exited = true
-	c.ready = false
-	c.lastError = msg
-	c.mu.Unlock()
-}
-
-func (c *SSHConnection) setConnectionLost(msg string) bool {
-	c.mu.Lock()
-	if c.exited || c.lastError != "" {
+	if c.exited || !c.state.ReadyAt.IsZero() {
 		c.mu.Unlock()
-		return false
+		return
+	}
+	c.state.ReadyAt = time.Now()
+	state, notify := c.state, c.observe
+	c.mu.Unlock()
+	if notify != nil {
+		notify(state)
+	}
+}
+
+// The first terminal event owns the failure. Stop and late transport errors are silent.
+func (c *SSHConnection) fail(failure *session.Failure) {
+	c.mu.Lock()
+	if c.exited {
+		c.mu.Unlock()
+		return
 	}
 	c.exited = true
-	c.ready = false
-	c.lastError = msg
+	c.state.Failure = failure
+	state, notify := c.state, c.observe
 	c.mu.Unlock()
-	c.closeForwardResources()
-	return true
-}
 
-func (c *SSHConnection) failConnection(msg string) {
-	c.setError(msg)
-	c.closeForwardResources()
-}
-
-func (c *SSHConnection) failForward(code session.FailureCode, op string, err error) {
-	if err == nil {
-		return
+	if notify != nil {
+		notify(state)
 	}
-	c.mu.RLock()
-	exited := c.exited
-	c.mu.RUnlock()
-	if exited {
-		return
+	if failure.Code != session.FailureCancelled {
+		sshLog.Warn("connection failed", "op", failure.Op, "code", failure.Code, "error", failure.Detail)
 	}
-	c.failConnection(session.NewFailure(code, op, err).Error())
-}
-
-func (c *SSHConnection) closeForwardResources() {
-	c.mu.RLock()
-	forwards := append([]io.Closer(nil), c.forwards...)
-	client := c.client
-	c.mu.RUnlock()
-	for _, forward := range forwards {
-		_ = forward.Close()
-	}
-	if client != nil {
-		_ = client.Close()
-	}
+	_ = c.Stop()
 }
 
 func (c *SSHConnection) addForward(f io.Closer) bool {

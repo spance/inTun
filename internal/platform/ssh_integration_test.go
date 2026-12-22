@@ -44,7 +44,10 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 	if len(entries) != 1 || entries[0].Name() != "remote.txt" {
 		t.Fatalf("remote entries = %#v, want remote.txt", entries)
 	}
-	if latency := conn.Ping(); latency <= 0 {
+	if err := conn.probe(); err != nil {
+		t.Fatal(err)
+	}
+	if latency := conn.Latency(); latency <= 0 {
 		t.Fatalf("Ping latency = %v, want positive keepalive round-trip", latency)
 	}
 }

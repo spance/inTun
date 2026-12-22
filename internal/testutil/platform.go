@@ -10,7 +10,8 @@ import (
 
 type MockConnection struct {
 	running     bool
-	err         string
+	observe     func(session.State)
+	failure     *session.Failure
 	upload      int64
 	download    int64
 	pingResult  time.Duration
@@ -50,7 +51,7 @@ func (m *MockConnection) IsRunning() bool {
 func (m *MockConnection) Error() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.err
+	return m.failure.Error()
 }
 
 func (m *MockConnection) GetStats() (int64, int64) {
@@ -59,7 +60,19 @@ func (m *MockConnection) GetStats() (int64, int64) {
 	return m.upload, m.download
 }
 
-func (m *MockConnection) Ping() time.Duration {
+func (m *MockConnection) Observe(notify func(session.State)) {
+	m.mu.Lock()
+	m.observe = notify
+	running, failure := m.running, m.failure
+	m.mu.Unlock()
+	if failure != nil {
+		notify(session.State{Failure: failure})
+	} else if running {
+		notify(session.State{ReadyAt: time.Now()})
+	}
+}
+
+func (m *MockConnection) Latency() time.Duration {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.pingResult
@@ -68,16 +81,27 @@ func (m *MockConnection) Ping() time.Duration {
 func (m *MockConnection) SetRunning(r bool) {
 	m.mu.Lock()
 	m.running = r
+	notify := m.observe
 	m.mu.Unlock()
+	if notify != nil {
+		if r {
+			notify(session.State{ReadyAt: time.Now()})
+		} else {
+			notify(session.State{Failure: session.NewFailure(session.FailureSSHConnectionLost, "closed", errors.New("connection stopped"))})
+		}
+	}
 }
 
-func (m *MockConnection) SetError(e string) {
+func (m *MockConnection) SetFailure(code session.FailureCode, detail string) {
+	failure := session.NewFailure(code, "mock", errors.New(detail))
 	m.mu.Lock()
-	m.err = e
-	if e != "" {
-		m.running = false
-	}
+	m.failure = failure
+	m.running = false
+	notify := m.observe
 	m.mu.Unlock()
+	if notify != nil {
+		notify(session.State{Failure: failure})
+	}
 }
 
 func (m *MockConnection) SetStats(up, down int64) {

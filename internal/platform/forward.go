@@ -2,7 +2,7 @@ package platform
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 	"net"
 	"time"
@@ -16,11 +16,10 @@ func (e *SSHExecutor) startLocalForward(conn *SSHConnection, localPort, remotePo
 	listenAddr := session.ForwardAddress(localPort)
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		sshLog.Warn("local listen failed", "addr", listenAddr, slog.Any("error", err))
-		return fmt.Errorf("LISTEN_FAILED: %w", err)
+		return session.NewFailure(session.FailureLocalListen, "local listen", err)
 	}
 	if !conn.addForward(listener) {
-		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before local forward started")
+		return session.NewFailure(session.FailureSSHConnectionLost, "start forward", errors.New("connection stopped before local forward started"))
 	}
 	sshLog.Info("local forward listening", "listen", listenAddr, "target", session.ForwardAddress(remotePort))
 
@@ -28,7 +27,7 @@ func (e *SSHExecutor) startLocalForward(conn *SSHConnection, localPort, remotePo
 		for {
 			localConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(session.FailureSSHConnection, "local accept", err)
+				conn.fail(session.NewFailure(session.FailureSSHConnection, "local accept", err))
 				return
 			}
 			go conn.handleLocalForward(localConn, remotePort)
@@ -41,11 +40,10 @@ func (e *SSHExecutor) startRemoteForward(conn *SSHConnection, localAddr, remoteA
 	listenAddr := session.ForwardAddress(remoteAddr)
 	listener, err := conn.client.Listen("tcp", listenAddr)
 	if err != nil {
-		sshLog.Warn("remote listen failed", "addr", listenAddr, slog.Any("error", err))
-		return fmt.Errorf("REMOTE_LISTEN_FAILED: %w", err)
+		return session.NewFailure(session.FailureRemoteListen, "remote listen", err)
 	}
 	if !conn.addForward(listener) {
-		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before remote forward started")
+		return session.NewFailure(session.FailureSSHConnectionLost, "start forward", errors.New("connection stopped before remote forward started"))
 	}
 	sshLog.Info("remote forward listening", "listen", listenAddr, "target", session.ForwardAddress(localAddr))
 
@@ -53,7 +51,7 @@ func (e *SSHExecutor) startRemoteForward(conn *SSHConnection, localAddr, remoteA
 		for {
 			remoteConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(session.FailureRemoteListen, "remote accept", err)
+				conn.fail(session.NewFailure(session.FailureRemoteListen, "remote accept", err))
 				return
 			}
 			go conn.handleRemoteForward(remoteConn, localAddr)
@@ -66,11 +64,10 @@ func (e *SSHExecutor) startDynamicForward(conn *SSHConnection, localPort string)
 	listenAddr := session.ForwardAddress(localPort)
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		sshLog.Warn("dynamic listen failed", "addr", listenAddr, slog.Any("error", err))
-		return fmt.Errorf("LISTEN_FAILED: %w", err)
+		return session.NewFailure(session.FailureLocalListen, "dynamic listen", err)
 	}
 	if !conn.addForward(listener) {
-		return fmt.Errorf("SSH_CONNECTION_LOST: connection stopped before dynamic forward started")
+		return session.NewFailure(session.FailureSSHConnectionLost, "start forward", errors.New("connection stopped before dynamic forward started"))
 	}
 	sshLog.Info("dynamic forward listening", "listen", listenAddr)
 
@@ -78,7 +75,7 @@ func (e *SSHExecutor) startDynamicForward(conn *SSHConnection, localPort string)
 		for {
 			localConn, err := listener.Accept()
 			if err != nil {
-				conn.failForward(session.FailureSSHConnection, "dynamic accept", err)
+				conn.fail(session.NewFailure(session.FailureSSHConnection, "dynamic accept", err))
 				return
 			}
 			go conn.handleDynamicForward(localConn)

@@ -73,12 +73,18 @@ func (cfg SSHConfig) Endpoint() Endpoint {
 	return Endpoint{Host: cfg.Host, Port: cfg.Port, User: cfg.User}
 }
 
+// State is replayed when the owner subscribes, including transitions during Connect.
+type State struct {
+	ReadyAt time.Time
+	Failure *Failure
+}
+
 type Connection interface {
 	Stop() error
-	IsRunning() bool
-	Error() string
+	Observe(func(State))
+	// Both readings are local and must never issue a network request.
 	GetStats() (uploadBytes, downloadBytes int64)
-	Ping() time.Duration
+	Latency() time.Duration
 }
 
 type Executor interface {

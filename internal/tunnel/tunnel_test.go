@@ -123,7 +123,6 @@ func TestManagerCreateKeepsAsyncConnectionConnectingUntilReady(t *testing.T) {
 	}
 
 	conn.SetRunning(true)
-	tun.CheckStatus()
 
 	if tun.Snapshot().Status != StatusRunning {
 		t.Fatalf("ready status = %v, want Running", tun.Snapshot().Status)
@@ -161,8 +160,7 @@ func TestManagerCreateAsyncConnectionFailureBecomesError(t *testing.T) {
 		t.Fatalf("Create returned error for in-progress connection: %v", err)
 	}
 
-	conn.SetError("SSH_CONNECTION_FAILED: timeout")
-	tun.CheckStatus()
+	conn.SetFailure(session.FailureSSHConnection, "timeout")
 
 	if tun.Snapshot().Status != StatusError {
 		t.Fatalf("failed status = %v, want Error", tun.Snapshot().Status)
@@ -219,7 +217,7 @@ func TestStopAndRestartCaptureFinalConnectionTotals(t *testing.T) {
 	}
 	second := mockExec.GetLastConnection()
 	second.SetStats(25, 50)
-	m.Refresh(false, time.Second)
+	m.Sample(time.Now())
 	snapshot, ok := m.Get(tun.ID())
 	if !ok || snapshot.UploadBytes != 125 || snapshot.DownloadBytes != 250 {
 		t.Fatalf("restart totals = %#v, want 125/250", snapshot)
@@ -249,7 +247,7 @@ func TestStopCapturesBytesProducedUntilConnectionCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Refresh(false, time.Second)
+	m.Sample(time.Now())
 
 	if err := m.Stop(tun.ID()); err != nil {
 		t.Fatal(err)
@@ -319,7 +317,8 @@ func TestTunnelUpdateStats(t *testing.T) {
 	}
 
 	conn.SetPing(50 * time.Millisecond)
-	tun.refreshStats(true, time.Second)
+	tun.lastSample = time.Unix(0, 0)
+	tun.refreshStats(tun.lastSample.Add(2 * time.Second))
 	snapshot := tun.Snapshot()
 
 	if snapshot.UploadBytes != 1000 {
@@ -328,54 +327,40 @@ func TestTunnelUpdateStats(t *testing.T) {
 	if snapshot.DownloadBytes != 2000 {
 		t.Errorf("DownloadBytes = %d, want 2000", snapshot.DownloadBytes)
 	}
+	if snapshot.UploadSpeed != 500 || snapshot.DownloadSpeed != 1000 {
+		t.Fatalf("expected elapsed-time rates 500/1000, got %d/%d", snapshot.UploadSpeed, snapshot.DownloadSpeed)
+	}
 	if snapshot.Latency != 50*time.Millisecond {
 		t.Errorf("Latency = %v, want 50ms", snapshot.Latency)
 	}
 }
 
-func TestTunnelCheckStatusDetectsConnectionFailure(t *testing.T) {
-	mockConn := testutil.NewMockConnection()
-	tun := &Tunnel{
-		id:     1,
-		status: StatusRunning,
-		conn:   mockConn,
-	}
-
-	tun.CheckStatus()
-	if tun.Snapshot().Status != StatusRunning {
-		t.Errorf("Status should remain Running when connection is running")
-	}
-
-	mockConn.SetError("SSH_KEEPALIVE_FAILED: connection reset")
-
-	tun.CheckStatus()
-
-	if tun.Snapshot().Status != StatusError {
-		t.Errorf("Status = %v after connection error, want %v", tun.Snapshot().Status, StatusError)
-	}
-	if tun.Snapshot().Error == "" {
-		t.Error("Error should be set")
-	}
-}
-
-func TestTunnelCheckStatus(t *testing.T) {
-	mockConn := testutil.NewMockConnection()
-	tun := &Tunnel{
-		id:     1,
-		status: StatusRunning,
-		conn:   mockConn,
-	}
-
-	tun.CheckStatus()
-	if tun.Snapshot().Status != StatusRunning {
-		t.Errorf("Status should remain Running when connection is running")
-	}
-
-	mockConn.SetRunning(false)
-	tun.CheckStatus()
-
-	if tun.Snapshot().Status != StatusError {
-		t.Errorf("Status = %v after connection stopped, want %v", tun.Snapshot().Status, StatusError)
+func TestTunnelObservesFailuresWithoutMonitor(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		exec := testutil.NewMockExecutor()
+		manager := newTestManager(exec)
+		tun, err := manager.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tun.Snapshot().Status != StatusRunning {
+			t.Fatal("initial Ready was not replayed")
+		}
+		conn := exec.GetLastConnection()
+		if stop {
+			conn.SetRunning(false)
+		} else {
+			conn.SetFailure(session.FailureSSHKeepalive, "connection reset")
+		}
+		snapshot := tun.Snapshot()
+		if snapshot.Status != StatusError || snapshot.Error == "" {
+			t.Fatalf("missing failure: %+v", snapshot)
+		}
+		conn.SetRunning(true)
+		if tun.Snapshot().Status != StatusError {
+			t.Fatal("late Ready revived a failed run")
+		}
+		manager.StopAll()
 	}
 }
 

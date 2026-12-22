@@ -18,6 +18,10 @@ const (
 	FailureSSHConnection     FailureCode = "SSH_CONNECTION_FAILED"
 	FailureSSHConnectionLost FailureCode = "SSH_CONNECTION_LOST"
 	FailureSSHKeepalive      FailureCode = "SSH_KEEPALIVE_FAILED"
+	FailureLocalListen       FailureCode = "LISTEN_FAILED"
+	FailureUDPListen         FailureCode = "UDP_LISTEN_FAILED"
+	FailureUDPTarget         FailureCode = "UDP_TARGET_FAILED"
+	FailureHostKeyMismatch   FailureCode = "HOST_KEY_MISMATCH"
 	FailureRemoteListen      FailureCode = "REMOTE_LISTEN_FAILED"
 	FailureUDPRelay          FailureCode = "UDP_RELAY_FAILED"
 )
@@ -61,48 +65,12 @@ func NewFailure(code FailureCode, op string, cause error) *Failure {
 	return failure
 }
 
-func FailureFromError(err error) *Failure {
-	if err == nil {
-		return nil
-	}
+// WrapFailure preserves a more specific code and its original cause across layers.
+func WrapFailure(code FailureCode, op string, err error) *Failure {
 	var failure *Failure
 	if errors.As(err, &failure) {
 		copy := *failure
 		return &copy
 	}
-	return ParseFailure(err.Error())
-}
-
-func ParseFailure(message string) *Failure {
-	message = strings.TrimSpace(message)
-	if message == "" {
-		return nil
-	}
-	codeText, detail, found := strings.Cut(message, ":")
-	code := FailureCode(strings.TrimSpace(codeText))
-	if !found || !knownFailureCode(code) {
-		if strings.EqualFold(message, "cancelled") || strings.EqualFold(message, "canceled") {
-			return &Failure{Code: FailureCancelled, Detail: message}
-		}
-		return &Failure{Code: FailureUnknown, Detail: message}
-	}
-	return &Failure{Code: code, Detail: strings.TrimSpace(detail)}
-}
-
-func knownFailureCode(code FailureCode) bool {
-	switch code {
-	case FailureInvalidForward,
-		FailureKnownHosts,
-		FailureHostKeyUnknown,
-		FailureHostKeyNotCached,
-		FailureSSHAuth,
-		FailureSSHConnection,
-		FailureSSHConnectionLost,
-		FailureSSHKeepalive,
-		FailureRemoteListen,
-		FailureUDPRelay:
-		return true
-	default:
-		return false
-	}
+	return NewFailure(code, op, err)
 }

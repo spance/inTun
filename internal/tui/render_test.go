@@ -240,7 +240,7 @@ func TestViewTunnelStatus(t *testing.T) {
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
-	m.manager.Refresh(false, time.Second)
+	m.manager.Sample(time.Now())
 	output := m.View().Content
 	clean := stripANSI(output)
 
@@ -254,7 +254,7 @@ func TestViewTunnelStatus(t *testing.T) {
 
 func TestViewErrorState(t *testing.T) {
 	conn := testutil.NewMockConnection()
-	conn.SetError("SSH_CONNECTION_FAILED: connection refused")
+	conn.SetFailure(session.FailureSSHConnection, "connection refused")
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
@@ -272,7 +272,7 @@ func TestViewErrorState(t *testing.T) {
 
 func TestViewHostKeyError(t *testing.T) {
 	conn := testutil.NewMockConnection()
-	conn.SetError("HOST_KEY_NOT_CACHED: unknown host")
+	conn.SetFailure(session.FailureHostKeyNotCached, "unknown host")
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
@@ -287,7 +287,7 @@ func TestViewHostKeyError(t *testing.T) {
 
 func TestViewAuthError(t *testing.T) {
 	conn := testutil.NewMockConnection()
-	conn.SetError("SSH_AUTH_FAILED: no valid key")
+	conn.SetFailure(session.FailureSSHAuth, "no valid key")
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
@@ -305,7 +305,7 @@ func TestViewAuthError(t *testing.T) {
 
 func TestViewConnectionLostShowsDetail(t *testing.T) {
 	conn := testutil.NewMockConnection()
-	conn.SetError("SSH_CONNECTION_LOST: EOF")
+	conn.SetFailure(session.FailureSSHConnectionLost, "EOF")
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
@@ -399,7 +399,7 @@ func TestUDPTypeLabelIncludesProtocol(t *testing.T) {
 
 func TestViewRendersLocalUDPRouteAndRelayHint(t *testing.T) {
 	conn := testutil.NewMockConnection()
-	conn.SetError("UDP_RELAY_FAILED: executable file not found")
+	conn.SetFailure(session.FailureUDPRelay, "executable file not found")
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type:       session.Local,
 		Protocol:   session.UDP,
@@ -703,7 +703,7 @@ func TestViewLatencyDisplay(t *testing.T) {
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
-	m.manager.Refresh(true, time.Second)
+	m.manager.Sample(time.Now())
 	output := m.View().Content
 	clean := stripANSI(output)
 
@@ -908,7 +908,7 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 	}
 
 	errorConn := testutil.NewMockConnection()
-	errorConn.SetError("SSH_CONNECTION_FAILED: refused")
+	errorConn.SetFailure(session.FailureSSHConnection, "refused")
 	m = newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, errorConn)
@@ -1055,7 +1055,7 @@ func TestRenderTunnelSummaryFitsWidth(t *testing.T) {
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, conn)
-	m.manager.Refresh(true, time.Second)
+	m.manager.Sample(time.Now())
 
 	clean := stripANSI(m.renderTunnelSummary(80, 1))
 	for _, line := range strings.Split(clean, "\n") {

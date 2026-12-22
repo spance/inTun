@@ -4,24 +4,24 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"github.com/spance/intun/internal/tunnel"
 )
 
-const pingIntervalMultiplier = 5
 const defaultMonitorInterval = time.Second
 
+type Sampler interface {
+	Sample(time.Time)
+}
+
 type Monitor struct {
-	manager   *tunnel.Manager
+	manager   Sampler
 	interval  time.Duration
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	startOnce sync.Once
-	tick      int
 }
 
-func NewMonitor(manager *tunnel.Manager, interval time.Duration) *Monitor {
+func NewMonitor(manager Sampler, interval time.Duration) *Monitor {
 	if interval <= 0 {
 		interval = defaultMonitorInterval
 	}
@@ -57,13 +57,7 @@ func (m *Monitor) run() {
 		case <-m.ctx.Done():
 			return
 		case <-ticker.C:
-			m.tick++
-			m.updateAllStats()
+			m.manager.Sample(time.Now())
 		}
 	}
-}
-
-func (m *Monitor) updateAllStats() {
-	shouldPing := m.tick%pingIntervalMultiplier == 0
-	m.manager.Refresh(shouldPing, m.interval)
 }

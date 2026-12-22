@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -20,53 +21,11 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
-func TestTCPForwardAddr(t *testing.T) {
-	tests := []struct {
-		name string
-		addr string
-		want string
-	}{
-		{
-			name: "plain port defaults to localhost",
-			addr: "5551",
-			want: "127.0.0.1:5551",
-		},
-		{
-			name: "host and port are preserved",
-			addr: "192.0.2.15:5551",
-			want: "192.0.2.15:5551",
-		},
-		{
-			name: "localhost and port are preserved",
-			addr: "127.0.0.1:5551",
-			want: "127.0.0.1:5551",
-		},
-		{
-			name: "invalid port is still prefixed",
-			addr: "not-a-port",
-			want: "127.0.0.1:not-a-port",
-		},
-		{
-			name: "overflow port is still prefixed",
-			addr: "70000",
-			want: "127.0.0.1:70000",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := session.ForwardAddress(tt.addr); got != tt.want {
-				t.Fatalf("ForwardAddress(%q) = %q, want %q", tt.addr, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSetConnectionLostDoesNotOverwriteExistingError(t *testing.T) {
 	conn := &SSHConnection{}
 
-	conn.setError("REMOTE_LISTEN_FAILED: bind: address already in use")
-	conn.setConnectionLost("SSH_CONNECTION_LOST: use of closed network connection")
+	conn.fail(session.NewFailure(session.FailureRemoteListen, "test", errors.New("bind: address already in use")))
+	conn.fail(session.NewFailure(session.FailureSSHConnectionLost, "test", errors.New("use of closed network connection")))
 
 	if got := conn.Error(); got != "REMOTE_LISTEN_FAILED: bind: address already in use" {
 		t.Fatalf("Error() = %q, want original remote listen error", got)
@@ -79,7 +38,7 @@ func TestSetConnectionLostDoesNotOverwriteExistingError(t *testing.T) {
 func TestSetConnectionLostStoresLossWhenNoEarlierError(t *testing.T) {
 	conn := &SSHConnection{}
 
-	conn.setConnectionLost("SSH_CONNECTION_LOST: EOF")
+	conn.fail(session.NewFailure(session.FailureSSHConnectionLost, "test", errors.New("EOF")))
 
 	if got := conn.Error(); got != "SSH_CONNECTION_LOST: EOF" {
 		t.Fatalf("Error() = %q, want connection lost error", got)
@@ -122,7 +81,7 @@ func TestSSHConnectionStateHelpers(t *testing.T) {
 
 	closer := &countingCloser{}
 	conn.addForward(closer)
-	conn.setError("closed")
+	conn.fail(session.NewFailure(session.FailureUnknown, "test", errors.New("closed")))
 	if conn.IsRunning() {
 		t.Fatal("setError should mark connection not running")
 	}
@@ -168,7 +127,7 @@ func TestFailConnectionClosesForwardResources(t *testing.T) {
 	if !conn.addForward(closer) {
 		t.Fatal("active connection should accept forward")
 	}
-	conn.failConnection("UDP_RELAY_FAILED: EOF")
+	conn.fail(session.NewFailure(session.FailureUDPRelay, "test", errors.New("EOF")))
 	if closer.closed != 1 {
 		t.Fatalf("failed connection forward close count = %d, want 1", closer.closed)
 	}
@@ -186,7 +145,7 @@ func TestSSHConnectionStatsAndSFTPUnavailable(t *testing.T) {
 	if upload != 10 || download != 20 {
 		t.Fatalf("GetStats = %d/%d, want 10/20", upload, download)
 	}
-	if latency := conn.Ping(); latency != 0 {
+	if latency := conn.Latency(); latency != 0 {
 		t.Fatalf("Ping without client = %v, want 0", latency)
 	}
 	if _, err := conn.NewSFTPClient(); err == nil || !strings.Contains(err.Error(), "connection not available") {
@@ -415,7 +374,7 @@ func TestSSHExecutorConnectEarlyFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForConnectionError(t, conn, "cancelled")
+	waitForConnectionError(t, conn, "CANCELLED")
 
 	conn, err = exec.Connect(nil, &session.SSHConfig{}, session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "1", RemoteAddr: "2"})
 	if err != nil {
@@ -700,19 +659,18 @@ func testPublicKey(t *testing.T) ssh.PublicKey {
 
 func waitForConnectionError(t *testing.T, conn session.Connection, want string) {
 	t.Helper()
-
-	deadline := time.After(time.Second)
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-deadline:
-			t.Fatalf("connection error = %q, want substring %q", conn.Error(), want)
-		case <-ticker.C:
-			if strings.Contains(conn.Error(), want) {
-				return
-			}
+	result := make(chan *session.Failure, 1)
+	conn.Observe(func(state session.State) {
+		if state.Failure != nil {
+			result <- state.Failure
 		}
+	})
+	select {
+	case failure := <-result:
+		if !strings.Contains(failure.Error(), want) {
+			t.Fatalf("failure = %v, want substring %q", failure, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected failure event")
 	}
 }

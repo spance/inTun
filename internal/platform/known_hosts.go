@@ -65,17 +65,17 @@ func (k *KnownHosts) VerifyHostKey(ctx *session.AuthContext, id int, host string
 		if errors.As(err, &keyErr) {
 			if len(keyErr.Want) == 0 {
 				if ctx == nil || ctx.RequestChan == nil {
-					return errors.New("HOST_KEY_UNKNOWN: no auth context")
+					return session.NewFailure(session.FailureHostKeyUnknown, "verify host", errors.New("no auth context"))
 				}
 				return k.handleUnknownHost(ctx, id, hostWithPort, key)
 			}
 		}
 
-		return fmt.Errorf("HOST_KEY_MISMATCH: %s key changed", host)
+		return session.NewFailure(session.FailureHostKeyMismatch, "verify host", fmt.Errorf("%s key changed", host))
 	}
 
 	if ctx == nil || ctx.RequestChan == nil {
-		return errors.New("HOST_KEY_UNKNOWN: no auth context")
+		return session.NewFailure(session.FailureHostKeyUnknown, "verify host", errors.New("no auth context"))
 	}
 	return k.handleUnknownHost(ctx, id, hostWithPort, key)
 }

@@ -20,10 +20,10 @@ func TestMockConnectionLifecycleAndStats(t *testing.T) {
 		t.Fatal("new connection should be running")
 	}
 	up, down := conn.GetStats()
-	if up != 7 || down != 9 || conn.Ping() != 15*time.Millisecond {
-		t.Fatalf("stats=%d/%d ping=%v", up, down, conn.Ping())
+	if up != 7 || down != 9 || conn.Latency() != 15*time.Millisecond {
+		t.Fatalf("stats=%d/%d ping=%v", up, down, conn.Latency())
 	}
-	conn.SetError("failed")
+	conn.SetFailure(session.FailureUnknown, "failed")
 	if conn.IsRunning() || conn.Error() != "failed" {
 		t.Fatalf("error state = running:%v error:%q", conn.IsRunning(), conn.Error())
 	}

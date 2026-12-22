@@ -103,7 +103,7 @@ func TestMonitorDetectsConnectionFailure(t *testing.T) {
 		t.Errorf("Status should remain Running when connection is healthy")
 	}
 
-	mockConn.SetError("SSH_KEEPALIVE_FAILED: connection reset")
+	mockConn.SetFailure(session.FailureSSHKeepalive, "connection reset")
 
 	time.Sleep(60 * time.Millisecond)
 
@@ -114,7 +114,7 @@ func TestMonitorDetectsConnectionFailure(t *testing.T) {
 	}
 }
 
-func TestMonitorSuccessfulPing(t *testing.T) {
+func TestMonitorReadsCachedLatency(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	mockConn := testutil.NewMockConnection()
 	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
@@ -191,12 +191,6 @@ func TestMonitorHandlesConnectionFailure(t *testing.T) {
 	}
 }
 
-func TestPingIntervalMultiplier(t *testing.T) {
-	if pingIntervalMultiplier != 5 {
-		t.Errorf("pingIntervalMultiplier = %d, want 5", pingIntervalMultiplier)
-	}
-}
-
 func TestMonitorMultipleTunnels(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := tunnel.NewManager(tunnel.Dependencies{Executor: mockExec})
@@ -266,16 +260,10 @@ func TestMonitorCalculatesSpeed(t *testing.T) {
 	tun, _ := m.Create("test", cfg, session.Local, "8080", "80")
 	mockConn.SetStats(0, 0)
 
-	mon := NewMonitor(m, 100*time.Millisecond)
-	mon.Start()
-
-	time.Sleep(120 * time.Millisecond)
-
+	start := time.Now()
+	m.Sample(start)
 	mockConn.SetStats(5000, 10000)
-
-	time.Sleep(150 * time.Millisecond)
-
-	mon.Stop()
+	m.Sample(start.Add(2 * time.Second))
 
 	snapshot := tun.Snapshot()
 	if snapshot.UploadBytes != 5000 {
@@ -285,10 +273,7 @@ func TestMonitorCalculatesSpeed(t *testing.T) {
 		t.Errorf("DownloadBytes = %d, want 10000", snapshot.DownloadBytes)
 	}
 
-	if snapshot.UploadSpeed <= 0 && snapshot.UploadBytes > 0 {
-		t.Errorf("UploadSpeed should be positive when traffic increased, got %d", snapshot.UploadSpeed)
-	}
-	if snapshot.DownloadSpeed <= 0 && snapshot.DownloadBytes > 0 {
-		t.Errorf("DownloadSpeed should be positive when traffic increased, got %d", snapshot.DownloadSpeed)
+	if snapshot.UploadSpeed != 2500 || snapshot.DownloadSpeed != 5000 {
+		t.Fatalf("rates=%d/%d", snapshot.UploadSpeed, snapshot.DownloadSpeed)
 	}
 }

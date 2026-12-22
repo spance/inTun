@@ -66,10 +66,10 @@ func waitForSSHConnectionReady(t *testing.T, conn *SSHConnection) {
 	waitForCondition(t, func() bool {
 		conn.mu.RLock()
 		defer conn.mu.RUnlock()
-		if conn.lastError != "" {
-			t.Fatalf("connection failed before becoming ready: %s", conn.lastError)
+		if conn.state.Failure != nil {
+			t.Fatalf("connection failed before becoming ready: %s", conn.state.Failure)
 		}
-		return conn.ready && !conn.exited
+		return !conn.state.ReadyAt.IsZero() && !conn.exited
 	})
 }
 
@@ -80,8 +80,8 @@ func waitForForwardListener(t *testing.T, conn *SSHConnection) net.Listener {
 	waitForCondition(t, func() bool {
 		conn.mu.RLock()
 		defer conn.mu.RUnlock()
-		if conn.lastError != "" {
-			t.Fatalf("connection failed before listener became ready: %s", conn.lastError)
+		if conn.state.Failure != nil {
+			t.Fatalf("connection failed before listener became ready: %s", conn.state.Failure)
 		}
 		if len(conn.forwards) == 0 {
 			return false
@@ -103,8 +103,8 @@ func waitForUDPForwardRuntime(t *testing.T, conn *SSHConnection) *udpForwardRunt
 	waitForCondition(t, func() bool {
 		conn.mu.RLock()
 		defer conn.mu.RUnlock()
-		if conn.lastError != "" {
-			t.Fatalf("connection failed before UDP forward became ready: %s", conn.lastError)
+		if conn.state.Failure != nil {
+			t.Fatalf("connection failed before UDP forward became ready: %s", conn.state.Failure)
 		}
 		if len(conn.forwards) == 0 {
 			return false
@@ -114,7 +114,7 @@ func waitForUDPForwardRuntime(t *testing.T, conn *SSHConnection) *udpForwardRunt
 		if !ok {
 			t.Fatalf("forward %T is not a local UDP forward", conn.forwards[0])
 		}
-		return conn.ready
+		return !conn.state.ReadyAt.IsZero()
 	})
 	return forward
 }
@@ -220,4 +220,16 @@ func roundTripTCP(t *testing.T, addr string, message string) {
 	if strings.TrimSpace(string(buf)) != message {
 		t.Fatalf("round-trip = %q, want %q", string(buf), message)
 	}
+}
+
+func (c *SSHConnection) IsRunning() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return !c.state.ReadyAt.IsZero() && !c.exited
+}
+
+func (c *SSHConnection) Error() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.state.Failure.Error()
 }

@@ -138,17 +138,21 @@ func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
 		return conn, nil
 	}
 	newer := create("9090")
-	m.Refresh(false, time.Second)
 	check(previous)
-	conn.SetError("SSH_CONNECTION_FAILED: test failure")
-	m.Refresh(false, time.Second)
+	conn.SetFailure(session.FailureSSHConnection, "test failure")
 	check(previous)
 
+	stale := conn
 	if err := m.Restart(newer.ID()); err != nil {
 		t.Fatal(err)
 	}
+	stale.SetRunning(true)
+	stale.SetFailure(session.FailureSSHConnectionLost, "late close")
+	if newer.Snapshot().Status != StatusConnecting {
+		t.Fatal("old transport changed the new run")
+	}
+	check(previous)
 	conn.SetRunning(true)
-	m.Refresh(false, time.Second)
 	check(newer.ForwardSpec())
 
 	cancelled := create("10100")
@@ -156,6 +160,5 @@ func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.SetRunning(true)
-	m.Refresh(false, time.Second)
 	check(newer.ForwardSpec())
 }
