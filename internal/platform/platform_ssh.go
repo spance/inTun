@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -121,63 +119,6 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 		}
 		conn.fail(session.NewFailure(session.FailureSSHConnectionLost, "wait", err))
 	}()
-}
-
-func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
-	if cfg == nil || cfg.Host == "" {
-		return nil, errors.New("no host specified")
-	}
-	port := cfg.Port
-	if port == "" {
-		port = "22"
-	}
-	authMethods, authClosers, err := e.getAuthMethods(cfg, authCtx, authCtx.TunnelID)
-	defer closeAll(authClosers)
-	if err != nil {
-		return nil, fmt.Errorf("authentication methods: %w", err)
-	}
-	if len(authMethods) == 0 {
-		return nil, errors.New("authentication methods: none available")
-	}
-
-	sshConfig := &ssh.ClientConfig{
-		User: cfg.User,
-		Auth: authMethods,
-		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			return knownHosts.VerifyHostKey(authCtx, authCtx.TunnelID, cfg.Host, port, key)
-		},
-		Timeout: 10 * time.Second,
-	}
-	addr := net.JoinHostPort(cfg.Host, port)
-	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	var netConn net.Conn
-	if upstream == nil {
-		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-		netConn, err = dialer.DialContext(dialCtx, "tcp", addr)
-	} else {
-		netConn, err = upstream.DialContext(dialCtx, "tcp", addr)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	handshakeDone := make(chan struct{})
-	go func() {
-		select {
-		case <-dialCtx.Done():
-			_ = netConn.Close()
-		case <-handshakeDone:
-		}
-	}()
-	sshConn, chans, reqs, err := ssh.NewClientConn(netConn, addr, sshConfig)
-	close(handshakeDone)
-	if err != nil {
-		_ = netConn.Close()
-		return nil, err
-	}
-	return ssh.NewClient(sshConn, chans, reqs), nil
 }
 
 func closeSSHClients(clients []*ssh.Client) {

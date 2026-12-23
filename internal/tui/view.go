@@ -78,8 +78,8 @@ func (m Model) renderView() string {
 		content = overlayCentered(content, overlay, width, height)
 	}
 
-	if m.promptMode {
-		return overlayCentered(content, m.renderPromptModal(width), width, height)
+	if m.auth.current != nil {
+		return overlayCentered(content, m.auth.view(width), width, height)
 	}
 	if m.confirmQuit {
 		return overlayCentered(content, m.renderQuitConfirmModal(width), width, height)

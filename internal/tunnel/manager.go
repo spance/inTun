@@ -107,7 +107,7 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 		cancel()
 		return err
 	}
-	m.stopDetachedRuntime(t.ID(), t, previous)
+	t.stopDetachedRuntime(previous)
 
 	cfg := t.SSHConfig()
 	conn, err := executor.Connect(&authCopy, cfg, t.ForwardSpec())
@@ -140,7 +140,7 @@ func (m *Manager) Stop(id int) error {
 		return fmt.Errorf("tunnel %d not found", id)
 	}
 	runtime := t.stopRuntime(StatusStopped, nil)
-	m.stopDetachedRuntime(id, t, runtime)
+	t.stopDetachedRuntime(runtime)
 	return nil
 }
 
@@ -167,7 +167,7 @@ func (m *Manager) Delete(id int) error {
 		return fmt.Errorf("tunnel %d not found", id)
 	}
 	runtime := removed.deleteRuntime()
-	m.stopDetachedRuntime(id, removed, runtime)
+	removed.stopDetachedRuntime(runtime)
 	return nil
 }
 
@@ -176,23 +176,18 @@ func (m *Manager) StopAll() {
 	tunnels := append([]*Tunnel(nil), m.tunnels...)
 	m.mu.RUnlock()
 	for _, t := range tunnels {
-		id := t.ID()
 		runtime := t.stopRuntime(StatusStopped, nil)
-		m.stopDetachedRuntime(id, t, runtime)
+		t.stopDetachedRuntime(runtime)
 	}
 }
 
-func (m *Manager) stopDetachedRuntime(id int, t *Tunnel, runtime detachedRuntime) {
+func (t *Tunnel) stopDetachedRuntime(runtime detachedRuntime) {
 	if runtime.cancel != nil {
 		runtime.cancel()
 	}
 	if runtime.conn != nil {
 		_ = runtime.conn.Stop()
 		t.captureDetachedTotals(runtime)
-	}
-	authCtx := m.authCtx
-	if authCtx != nil && authCtx.CancelRequests != nil {
-		authCtx.CancelRequests(id)
 	}
 }
 

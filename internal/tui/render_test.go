@@ -207,7 +207,7 @@ func TestViewTableFitsMinimumWidth(t *testing.T) {
 
 func TestViewNoTunnelsMessage(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com"}}
-	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), NewAuthPromptQueue(), "v1.0.0")
+	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), make(session.Prompts, 10), "v1.0.0")
 	m.width = 100
 	m.height = 30
 
@@ -342,7 +342,7 @@ func TestViewHostSelectScreen(t *testing.T) {
 		{Name: "host1", Hostname: "host1.com", User: "user1"},
 		{Name: "host2", Hostname: "host2.com", User: "user2"},
 	}
-	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), NewAuthPromptQueue(), "v1.0.0")
+	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), make(session.Prompts, 10), "v1.0.0")
 	m.width = 100
 	m.height = 30
 	m.screen = ScreenSelectHost
@@ -448,7 +448,6 @@ func TestViewRendersRemoteUDPDirection(t *testing.T) {
 func TestViewPromptModeHostKey(t *testing.T) {
 	m := newTestModelWithTunnel()
 	normal := stripANSI(m.View().Content)
-	m.promptMode = true
 
 	respChan := make(chan session.AuthResponse, 1)
 	req := session.AuthRequest{
@@ -457,8 +456,7 @@ func TestViewPromptModeHostKey(t *testing.T) {
 		Fingerprint: "SHA256:abc123",
 		Response:    respChan,
 	}
-	m.authQueue.requestChan <- req
-	m.authQueue.Poll()
+	m.auth.current = &req
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -482,8 +480,7 @@ func TestViewPromptModeHostKey(t *testing.T) {
 
 func TestViewPromptModePassword(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.promptMode = true
-	m.promptInput = "testpassword"
+	m.auth.input = "testpassword"
 
 	respChan := make(chan session.AuthResponse, 1)
 	req := session.AuthRequest{
@@ -492,8 +489,7 @@ func TestViewPromptModePassword(t *testing.T) {
 		RetryCount: 1,
 		Response:   respChan,
 	}
-	m.authQueue.requestChan <- req
-	m.authQueue.Poll()
+	m.auth.current = &req
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -514,8 +510,7 @@ func TestViewPromptOverlayFitsMinimumWidth(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.width = 80
 	m.height = 20
-	m.promptMode = true
-	m.promptInput = strings.Repeat("x", 120)
+	m.auth.input = strings.Repeat("x", 120)
 
 	respChan := make(chan session.AuthResponse, 1)
 	req := session.AuthRequest{
@@ -524,8 +519,7 @@ func TestViewPromptOverlayFitsMinimumWidth(t *testing.T) {
 		RetryCount: 1,
 		Response:   respChan,
 	}
-	m.authQueue.requestChan <- req
-	m.authQueue.Poll()
+	m.auth.current = &req
 
 	output := m.View().Content
 	clean := stripANSI(output)

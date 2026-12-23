@@ -55,12 +55,6 @@ type noticeState struct {
 	statusConfirm bool
 }
 
-type authState struct {
-	authQueue   *AuthPromptQueue
-	promptMode  bool
-	promptInput string
-}
-
 type sftpState struct {
 	sftpClient              *sftp.Client
 	sftpLocalDir            string

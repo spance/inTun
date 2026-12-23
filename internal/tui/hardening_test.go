@@ -78,8 +78,6 @@ func TestPassphrasePromptAcceptsText(t *testing.T) {
 		Host:     "alice@example.com key",
 		Response: response,
 	}
-	m.authQueue.requestChan <- request
-	m.authQueue.Poll()
 	m = updateModel(m, authRequestMsg{request: request})
 	const input = "a s3cret"
 	for _, r := range input {

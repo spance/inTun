@@ -78,7 +78,7 @@ func testModelWith(hosts []config.Host, deps tunnel.Dependencies) Model {
 	if deps.Executor == nil {
 		deps.Executor = testutil.NewMockExecutor()
 	}
-	return NewModel(hosts, tunnel.NewManager(deps), NewAuthPromptQueue(), "v1.0.0-test")
+	return NewModel(hosts, tunnel.NewManager(deps), make(session.Prompts, 10), "v1.0.0-test")
 }
 
 func TestModelInit(t *testing.T) {
@@ -566,133 +566,6 @@ func TestModelNoHostsOpensManualConnection(t *testing.T) {
 	}
 }
 
-func TestAuthPromptQueueBasic(t *testing.T) {
-	q := NewAuthPromptQueue()
-
-	respChan := make(chan session.AuthResponse, 1)
-	req := session.AuthRequest{
-		ID:          1,
-		Type:        session.AuthRequestHostKey,
-		Host:        "test@example.com",
-		Fingerprint: "SHA256:test",
-		Response:    respChan,
-	}
-
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		q.requestChan <- req
-	}()
-
-	time.Sleep(20 * time.Millisecond)
-
-	polled := q.Poll()
-	if polled.Response == nil {
-		t.Error("Poll should return the queued request")
-	}
-
-	if polled.Host != "test@example.com" {
-		t.Errorf("poll.Host = %q, want %q", polled.Host, "test@example.com")
-	}
-
-	q.Complete(session.AuthResponse{Accept: true})
-
-	select {
-	case resp := <-respChan:
-		if !resp.Accept {
-			t.Error("response should have Accept = true")
-		}
-	default:
-		t.Error("response should be sent to response channel")
-	}
-}
-
-func TestAuthPromptQueuePollDoesNotRepeatCurrent(t *testing.T) {
-	q := NewAuthPromptQueue()
-
-	req := session.AuthRequest{
-		ID:       1,
-		Type:     session.AuthRequestPassword,
-		Host:     "user@example.com",
-		Response: make(chan session.AuthResponse, 1),
-	}
-
-	q.requestChan <- req
-	first := q.Poll()
-	if first.Response == nil {
-		t.Fatal("first Poll should return request")
-	}
-
-	second := q.Poll()
-	if second.Response != nil {
-		t.Fatal("second Poll should not return the same request again")
-	}
-}
-
-func TestAuthPromptQueueQueuesWhileCurrentActive(t *testing.T) {
-	q := NewAuthPromptQueue()
-
-	req1 := session.AuthRequest{ID: 1, Host: "one@example.com", Response: make(chan session.AuthResponse, 1)}
-	req2 := session.AuthRequest{ID: 2, Host: "two@example.com", Response: make(chan session.AuthResponse, 1)}
-
-	q.requestChan <- req1
-	if got := q.Poll(); got.Host != req1.Host {
-		t.Fatalf("first Poll host = %q, want %q", got.Host, req1.Host)
-	}
-
-	q.requestChan <- req2
-	if got := q.Poll(); got.Response != nil {
-		t.Fatal("Poll should not surface a second request while current is active")
-	}
-	if pending := q.PendingCount(); pending != 1 {
-		t.Fatalf("pending count = %d, want 1", pending)
-	}
-
-	q.Complete(session.AuthResponse{Accept: true})
-	if got := q.Poll(); got.Host != req2.Host {
-		t.Fatalf("queued Poll host = %q, want %q", got.Host, req2.Host)
-	}
-}
-
-func TestAuthPromptQueueCancelAll(t *testing.T) {
-	q := NewAuthPromptQueue()
-
-	respChan1 := make(chan session.AuthResponse, 1)
-	respChan2 := make(chan session.AuthResponse, 1)
-
-	req1 := session.AuthRequest{ID: 1, Response: respChan1}
-	req2 := session.AuthRequest{ID: 1, Response: respChan2}
-
-	q.requestChan <- req1
-	q.Poll()
-
-	q.requestChan <- req2
-
-	q.CancelAll(1)
-
-	current := q.Current()
-	if current != nil {
-		t.Error("current should be nil after CancelAll")
-	}
-
-	select {
-	case resp := <-respChan1:
-		if resp.Accept {
-			t.Error("cancelled response should have Accept = false")
-		}
-	default:
-		t.Error("current request should receive cancel response")
-	}
-
-	select {
-	case resp := <-respChan2:
-		if resp.Accept {
-			t.Error("queued cancelled response should have Accept = false")
-		}
-	default:
-		t.Error("queued request should receive cancel response")
-	}
-}
-
 func TestWindowSizeMsg(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
@@ -722,14 +595,11 @@ func TestPromptModeHostKey(t *testing.T) {
 		Response:    respChan,
 	}
 
-	m.authQueue.requestChan <- req
-	m.authQueue.Poll()
-
 	authMsg := authRequestMsg{request: req}
 	m = updateModel(m, authMsg)
 
-	if !m.promptMode {
-		t.Error("promptMode should be true after auth request")
+	if m.auth.current == nil {
+		t.Error("auth request should activate the prompt")
 	}
 
 	m = updateModel(m, keyMsg("a"))
@@ -758,9 +628,6 @@ func TestPromptModePassword(t *testing.T) {
 		Response:   respChan,
 	}
 
-	m.authQueue.requestChan <- req
-	m.authQueue.Poll()
-
 	authMsg := authRequestMsg{request: req}
 	m = updateModel(m, authMsg)
 
@@ -769,8 +636,8 @@ func TestPromptModePassword(t *testing.T) {
 	m = updateModel(m, keyMsg("s"))
 	m = updateModel(m, keyMsg("t"))
 
-	if m.promptInput != "test" {
-		t.Errorf("promptInput = %q, want %q", m.promptInput, "test")
+	if m.auth.input != "test" {
+		t.Errorf("promptInput = %q, want %q", m.auth.input, "test")
 	}
 
 	m = updateModel(m, keyEnter())

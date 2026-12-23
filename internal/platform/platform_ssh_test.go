@@ -405,7 +405,7 @@ func TestNewKnownHostsCreatesFileAndAcceptsUnknownHost(t *testing.T) {
 		req.Response <- session.AuthResponse{Accept: true}
 	}()
 
-	err = kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 42, "example.com", "2222", key)
+	err = kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Cancel: ctx, Timeout: time.Second}, 42, "example.com", "2222", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestKnownHostsRejectsUnknownHost(t *testing.T) {
 		req.Response <- session.AuthResponse{Accept: false}
 	}()
 
-	err := kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Timeout: time.Second}, 7, "reject.example", "22", key)
+	err := kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Timeout: time.Second}, 7, "reject.example", "22", key)
 	if err == nil || !strings.Contains(err.Error(), "host key rejected") {
 		t.Fatalf("reject error = %v, want host key rejected", err)
 	}
@@ -458,7 +458,7 @@ func TestKnownHostsFormatsIPv6PromptWithPort(t *testing.T) {
 		req.Response <- session.AuthResponse{Accept: true}
 	}()
 
-	if err := kh.VerifyHostKey(&session.AuthContext{RequestChan: reqCh, Timeout: time.Second}, 8, "2001:db8::1", "22", key); err != nil {
+	if err := kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Timeout: time.Second}, 8, "2001:db8::1", "22", key); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(kh.path)
@@ -527,9 +527,9 @@ func TestGetAuthMethodsRequiresAvailableMethod(t *testing.T) {
 	}
 
 	methods, closers, err := exec.getAuthMethods(cfg, &session.AuthContext{
-		RequestChan: make(chan session.AuthRequest),
-		Cancel:      context.Background(),
-		Timeout:     time.Second,
+		Prompt:  make(session.Prompts).Ask,
+		Cancel:  context.Background(),
+		Timeout: time.Second,
 	}, 1)
 	defer closeAll(closers)
 	if err != nil {
@@ -573,9 +573,9 @@ func TestLoadEncryptedPrivateKeyPromptsForPassphrase(t *testing.T) {
 	}()
 	exec := &SSHExecutor{}
 	signer, err := exec.loadPrivateKeyWithPrompt(keyPath, &session.AuthContext{
-		RequestChan: requests,
-		Cancel:      ctx,
-		Timeout:     time.Second,
+		Prompt:  session.Prompts(requests).Ask,
+		Cancel:  ctx,
+		Timeout: time.Second,
 	}, 9, "user", "host")
 	if err != nil {
 		t.Fatal(err)
@@ -590,7 +590,7 @@ func TestPromptPasswordCancellationAndResponse(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cancelReqCh := make(chan session.AuthRequest)
-	_, err := exec.promptSecret(&session.AuthContext{RequestChan: cancelReqCh, Cancel: ctx, Timeout: time.Millisecond}, 7, session.AuthRequestPassword, "user@host", 0)
+	_, err := exec.promptSecret(&session.AuthContext{Prompt: session.Prompts(cancelReqCh).Ask, Cancel: ctx, Timeout: time.Millisecond}, 7, session.AuthRequestPassword, "user@host", 0)
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("promptSecret cancelled error = %v", err)
 	}
@@ -606,7 +606,7 @@ func TestPromptPasswordCancellationAndResponse(t *testing.T) {
 		}
 		req.Response <- session.AuthResponse{Accept: true, Password: "secret"}
 	}()
-	password, err := exec.promptSecret(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 8, session.AuthRequestPassword, "user@host", 0)
+	password, err := exec.promptSecret(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Cancel: ctx, Timeout: time.Second}, 8, session.AuthRequestPassword, "user@host", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,22 +615,28 @@ func TestPromptPasswordCancellationAndResponse(t *testing.T) {
 	}
 }
 
-func TestKeyboardInteractiveUsesPasswordForAllQuestions(t *testing.T) {
+func TestKeyboardInteractiveAsksEachQuestion(t *testing.T) {
 	exec := &SSHExecutor{}
 	reqCh := make(chan session.AuthRequest, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		req := <-reqCh
-		req.Response <- session.AuthResponse{Accept: true, Password: "answer"}
+		for range 2 {
+			select {
+			case req := <-reqCh:
+				req.Response <- session.AuthResponse{Accept: true, Password: "answer-" + req.Question}
+			case <-ctx.Done():
+				return
+			}
+		}
 	}()
 
-	answers, err := exec.handleKeyboardInteractive(&session.AuthContext{RequestChan: reqCh, Cancel: ctx, Timeout: time.Second}, 1, "user", "host", []string{"one", "two"}, nil, 0)
+	answers, err := exec.handleKeyboardInteractive(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Cancel: ctx, Timeout: time.Second}, 1, "user", "host", []string{"one", "two"}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal([]byte(strings.Join(answers, ",")), []byte("answer,answer")) {
-		t.Fatalf("answers = %#v, want repeated password", answers)
+	if !bytes.Equal([]byte(strings.Join(answers, ",")), []byte("answer-one,answer-two")) {
+		t.Fatalf("answers = %#v, want distinct answers", answers)
 	}
 }
 

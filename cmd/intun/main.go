@@ -45,14 +45,13 @@ func run() error {
 	defer logging.Close()
 	history := openTunnelHistory()
 	defer history.Close()
-	prompts := tui.NewAuthPromptQueue()
+	prompts := make(session.Prompts, 10)
 	manager := tunnel.NewManager(tunnel.Dependencies{
 		Executor: platform.NewExecutor(),
 		History:  history,
 		Auth: &session.AuthContext{
-			RequestChan:    prompts.RequestChan(),
-			CancelRequests: prompts.CancelAll,
-			Timeout:        30 * time.Second,
+			Prompt:  prompts.Ask,
+			Timeout: 30 * time.Second,
 		},
 	})
 	defer manager.StopAll()

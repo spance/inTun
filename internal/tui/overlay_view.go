@@ -8,15 +8,15 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-func (m Model) renderPromptModal(width int) ModalView {
-	current := m.authQueue.Current()
+func (a authModel) view(width int) ModalView {
+	current := a.current
 	if current == nil {
 		return ModalView{}
 	}
 
 	if current.Type == session.AuthRequestHostKey {
 		body := []string{"Unknown host key"}
-		if pending := m.authQueue.PendingCount(); pending > 0 {
+		if pending := len(a.inbox); pending > 0 {
 			body = append(body, fmt.Sprintf("%d more auth request(s) queued", pending))
 		}
 		return renderModalSpec(width, ModalSpec{
@@ -36,13 +36,15 @@ func (m Model) renderPromptModal(width int) ModalView {
 	}
 
 	attempt := current.RetryCount + 1
-	mask := strings.Repeat("*", len([]rune(m.promptInput)))
+	mask := strings.Repeat("*", len([]rune(a.input)))
 	promptLabel := "Password required"
 	if current.Type == session.AuthRequestPassphrase {
 		promptLabel = "Private key passphrase required"
+	} else if current.Question != "" {
+		promptLabel = safeInline(current.Question)
 	}
 	body := []string{fmt.Sprintf("%s  attempt %d/3", promptLabel, attempt)}
-	if pending := m.authQueue.PendingCount(); pending > 0 {
+	if pending := len(a.inbox); pending > 0 {
 		body = append(body, fmt.Sprintf("%d more auth request(s) queued", pending))
 	}
 	return renderModalSpec(width, ModalSpec{

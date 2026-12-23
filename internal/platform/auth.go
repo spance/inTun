@@ -60,7 +60,7 @@ func (e *SSHExecutor) getAuthMethods(cfg *session.SSHConfig, authCtx *session.Au
 		methods = append(methods, ssh.PublicKeys(signers...))
 	}
 
-	if authCtx != nil && authCtx.RequestChan != nil {
+	if authCtx != nil && authCtx.Prompt != nil {
 		passwordAttempt := 0
 		password := ssh.PasswordCallback(func() (string, error) {
 			attempt := passwordAttempt
@@ -146,7 +146,7 @@ func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *session.Aut
 		return key, nil
 	}
 	var missing *ssh.PassphraseMissingError
-	if !errors.As(err, &missing) || authCtx == nil || authCtx.RequestChan == nil {
+	if !errors.As(err, &missing) || authCtx == nil || authCtx.Prompt == nil {
 		return nil, err
 	}
 	label := user + "@" + host + "  " + filepath.Base(path)
@@ -165,48 +165,28 @@ func (e *SSHExecutor) loadPrivateKeyWithPrompt(path string, authCtx *session.Aut
 }
 
 func (e *SSHExecutor) promptSecret(authCtx *session.AuthContext, id int, requestType session.AuthRequestType, host string, retry int) (string, error) {
-	timeout := authCtx.Timeout
-	if timeout == 0 {
-		timeout = 30 * time.Second
-	}
-	cancelCtx := authCtx.Context()
-	req := session.AuthRequest{
-		ID:         id,
-		Type:       requestType,
-		Host:       host,
-		RetryCount: retry,
-		Response:   make(chan session.AuthResponse, 1),
-	}
+	return askSecret(authCtx, session.AuthRequest{ID: id, Type: requestType, Host: host, RetryCount: retry})
+}
 
-	select {
-	case authCtx.RequestChan <- req:
-	case <-cancelCtx.Done():
-		return "", errors.New("cancelled")
-	case <-time.After(timeout):
-		return "", errors.New("auth timeout")
+func askSecret(auth *session.AuthContext, request session.AuthRequest) (string, error) {
+	resp, err := auth.Request(request)
+	if err != nil {
+		return "", err
 	}
-
-	select {
-	case resp := <-req.Response:
-		if !resp.Accept || resp.Password == "" {
-			return "", errors.New("authentication cancelled")
-		}
-		return resp.Password, nil
-	case <-cancelCtx.Done():
-		return "", errors.New("cancelled")
-	case <-time.After(timeout):
-		return "", errors.New("auth timeout")
+	if !resp.Accept || resp.Password == "" {
+		return "", errors.New("authentication cancelled")
 	}
+	return resp.Password, nil
 }
 
 func (e *SSHExecutor) handleKeyboardInteractive(authCtx *session.AuthContext, id int, user string, host string, questions []string, echos []bool, retry int) ([]string, error) {
-	password, err := e.promptSecret(authCtx, id, session.AuthRequestPassword, user+"@"+host, retry)
-	if err != nil {
-		return nil, err
-	}
 	answers := make([]string, len(questions))
-	for i := range answers {
-		answers[i] = password
+	for i, question := range questions {
+		answer, err := askSecret(authCtx, session.AuthRequest{ID: id, Type: session.AuthRequestPassword, Host: user + "@" + host, RetryCount: retry, Question: question})
+		if err != nil {
+			return nil, err
+		}
+		answers[i] = answer
 	}
 	return answers, nil
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -64,7 +63,7 @@ func (k *KnownHosts) VerifyHostKey(ctx *session.AuthContext, id int, host string
 		var keyErr *knownhosts.KeyError
 		if errors.As(err, &keyErr) {
 			if len(keyErr.Want) == 0 {
-				if ctx == nil || ctx.RequestChan == nil {
+				if ctx == nil || ctx.Prompt == nil {
 					return session.NewFailure(session.FailureHostKeyUnknown, "verify host", errors.New("no auth context"))
 				}
 				return k.handleUnknownHost(ctx, id, hostWithPort, key)
@@ -74,7 +73,7 @@ func (k *KnownHosts) VerifyHostKey(ctx *session.AuthContext, id int, host string
 		return session.NewFailure(session.FailureHostKeyMismatch, "verify host", fmt.Errorf("%s key changed", host))
 	}
 
-	if ctx == nil || ctx.RequestChan == nil {
+	if ctx == nil || ctx.Prompt == nil {
 		return session.NewFailure(session.FailureHostKeyUnknown, "verify host", errors.New("no auth context"))
 	}
 	return k.handleUnknownHost(ctx, id, hostWithPort, key)
@@ -92,37 +91,18 @@ func (k *KnownHosts) handleUnknownHost(ctx *session.AuthContext, id int, hostnam
 		Type:        session.AuthRequestHostKey,
 		Host:        hostname,
 		Fingerprint: fingerprint,
-		Response:    make(chan session.AuthResponse, 1),
 	}
-
-	timeout := ctx.Timeout
-	if timeout == 0 {
-		timeout = 30 * time.Second
+	resp, err := ctx.Request(req)
+	if err != nil {
+		return err
 	}
-	cancelCtx := ctx.Context()
-
-	select {
-	case ctx.RequestChan <- req:
-	case <-cancelCtx.Done():
-		return errors.New("cancelled")
-	case <-time.After(timeout):
-		return errors.New("auth timeout")
-	}
-
-	select {
-	case resp := <-req.Response:
-		if resp.Accept {
-			if err := k.Add(hostname, key); err != nil {
-				return fmt.Errorf("failed to save host key: %w", err)
-			}
-			return nil
-		}
+	if !resp.Accept {
 		return errors.New("host key rejected")
-	case <-cancelCtx.Done():
-		return errors.New("cancelled")
-	case <-time.After(timeout):
-		return errors.New("auth timeout")
 	}
+	if err := k.Add(hostname, key); err != nil {
+		return fmt.Errorf("failed to save host key: %w", err)
+	}
+	return nil
 }
 
 func (k *KnownHosts) Add(hostname string, key ssh.PublicKey) error {

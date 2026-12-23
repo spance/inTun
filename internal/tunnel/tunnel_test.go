@@ -581,19 +581,14 @@ func TestRestartSupersedesBlockedConnectionGeneration(t *testing.T) {
 func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
-	cancelledRequests := make(chan int, 2)
-	authCtx := &session.AuthContext{
-		Cancel: context.Background(),
-		CancelRequests: func(id int) {
-			cancelledRequests <- id
-		},
-	}
+	prompts := make(session.Prompts, 1)
+	authCtx := &session.AuthContext{Prompt: prompts.Ask}
 	exec := testutil.NewMockExecutor()
 	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
 		close(started)
-		<-ctx.Cancel.Done()
+		_, err := ctx.Request(session.AuthRequest{ID: ctx.TunnelID})
 		close(cancelled)
-		return nil, ctx.Cancel.Err()
+		return nil, err
 	}
 	m := NewManager(Dependencies{Executor: exec, Auth: authCtx})
 
@@ -603,6 +598,7 @@ func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
 		createDone <- err
 	}()
 	<-started
+	req := <-prompts
 	if err := m.Stop(1); err != nil {
 		t.Fatal(err)
 	}
@@ -613,9 +609,9 @@ func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
 	}
 	<-createDone
 	select {
-	case id := <-cancelledRequests:
-		if id != 1 {
-			t.Fatalf("cancelled auth request id = %d", id)
+	case <-req.Done:
+		if req.ID != 1 {
+			t.Fatalf("cancelled auth request id=%d", req.ID)
 		}
 	default:
 		t.Fatal("auth prompt cancellation was not requested")

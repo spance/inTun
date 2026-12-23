@@ -10,8 +10,9 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	}
-	if m.promptMode {
-		return m.handlePromptKeys(msg)
+	if m.auth.current != nil {
+		cmd := m.auth.key(m.cancelCtx, msg)
+		return m, cmd
 	}
 	if m.confirmQuit {
 		return m.handleQuitConfirmKeys(msg)

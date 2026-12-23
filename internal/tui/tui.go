@@ -10,9 +10,6 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-type AuthRequest = session.AuthRequest
-type AuthResponse = session.AuthResponse
-
 const (
 	minTermWidth   = 32
 	defaultWidth   = 120
@@ -39,7 +36,7 @@ type Model struct {
 	tunnelCreationState
 	tunnelListState
 	noticeState
-	authState
+	auth authModel
 	sftpState
 	runtimeState
 	componentState
@@ -85,11 +82,7 @@ type sizeMsg struct {
 	height int
 }
 
-type authRequestMsg struct {
-	request AuthRequest
-}
-
-func NewModel(hosts []config.Host, manager *tunnel.Manager, authQueue *AuthPromptQueue, version string) Model {
+func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan session.AuthRequest, version string) Model {
 	cancelCtx, cancelFunc := context.WithCancel(context.Background())
 
 	return Model{
@@ -109,7 +102,7 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, authQueue *AuthPromp
 		tunnelListState: tunnelListState{
 			trafficHist: make(map[int][]int64),
 		},
-		authState: authState{authQueue: authQueue},
+		auth: authModel{inbox: prompts},
 		runtimeState: runtimeState{
 			cancelCtx:  cancelCtx,
 			cancelFunc: cancelFunc,
@@ -130,7 +123,7 @@ func (m Model) Init() tea.Cmd {
 		tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
 			return tickMsg{}
 		}),
-		m.pollAuthRequests(),
+		m.auth.listen(m.cancelCtx),
 		m.spinner.Tick,
 	)
 }
@@ -149,14 +142,4 @@ func (m Model) Close() error {
 		return m.sftpClient.Close()
 	}
 	return nil
-}
-
-func (m Model) pollAuthRequests() tea.Cmd {
-	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg {
-		req := m.authQueue.Poll()
-		if req.Response != nil {
-			return authRequestMsg{request: req}
-		}
-		return nil
-	})
 }

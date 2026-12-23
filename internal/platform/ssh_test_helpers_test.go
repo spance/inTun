@@ -40,9 +40,9 @@ func newIntegrationAuthContext(t *testing.T) *session.AuthContext {
 	}()
 
 	return &session.AuthContext{
-		RequestChan: reqCh,
-		Cancel:      ctx,
-		Timeout:     time.Second,
+		Prompt:  session.Prompts(reqCh).Ask,
+		Cancel:  ctx,
+		Timeout: time.Second,
 	}
 }
 

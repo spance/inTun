@@ -2,47 +2,9 @@
 package session
 
 import (
-	"context"
 	"slices"
 	"time"
 )
-
-type AuthRequestType int
-
-const (
-	AuthRequestHostKey AuthRequestType = iota
-	AuthRequestPassword
-	AuthRequestPassphrase
-)
-
-type AuthRequest struct {
-	ID          int
-	Type        AuthRequestType
-	Host        string
-	Fingerprint string
-	RetryCount  int
-	Response    chan AuthResponse
-}
-
-type AuthResponse struct {
-	Accept   bool
-	Password string
-}
-
-type AuthContext struct {
-	RequestChan    chan<- AuthRequest
-	Cancel         context.Context
-	CancelRequests func(int)
-	TunnelID       int
-	Timeout        time.Duration
-}
-
-func (c *AuthContext) Context() context.Context {
-	if c != nil && c.Cancel != nil {
-		return c.Cancel
-	}
-	return context.Background()
-}
 
 type SSHConfig struct {
 	Host           string

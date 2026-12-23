@@ -40,7 +40,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKeyPress(msg)
 	case tea.PasteMsg:
-		if m.screen == ScreenInputPort && !m.promptMode && !m.confirmQuit && m.pendingTunnelCreate == nil && !m.statusConfirm {
+		if m.auth.current != nil {
+			m.auth.paste(msg.Content)
+		} else if m.screen == ScreenInputPort && !m.confirmQuit && m.pendingTunnelCreate == nil && !m.statusConfirm {
 			m.appendTunnelInput(msg.Content)
 		}
 		return m, nil
@@ -66,14 +68,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return tickMsg{}
 			}),
 			checkTerminalSize,
-			m.pollAuthRequests(),
 		)
 	case authRequestMsg:
-		if msg.request.Response != nil {
-			m.promptMode = true
-			m.promptInput = ""
-		}
-		return m, nil
+		cmd := m.auth.show(m.cancelCtx, msg.request)
+		return m, cmd
+	case authExpiredMsg:
+		cmd := m.auth.dismiss(m.cancelCtx, msg.response)
+		return m, cmd
 	case sftpOpenResultMsg:
 		return m.handleSFTPOpenResult(msg)
 	case sftpNavigateResultMsg:
