@@ -66,3 +66,17 @@ func (m Model) resizeComponents(width, height int) Model {
 	m.tunnelViewport.SetHeight(max(4, height-10))
 	return m
 }
+
+// Only animate the SFTP loading drawer. The regular UI tick starts the
+// animation for operations that last long enough to need feedback.
+func (m *Model) startSpinner() tea.Cmd {
+	if m.spinnerActive || !m.spinnerVisible() {
+		return nil
+	}
+	m.spinnerActive = true
+	return m.spinner.Tick
+}
+
+func (m Model) spinnerVisible() bool {
+	return m.screen == ScreenSFTP && m.sftpLoading && m.auth.current == nil && !m.confirmQuit && m.statusMsg == ""
+}

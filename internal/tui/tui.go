@@ -54,27 +54,6 @@ func (m *Model) setStatusConfirm(msg string) {
 	m.statusConfirm = true
 }
 
-func (m *Model) sampleTunnelTraffic() {
-	if m.trafficHist == nil {
-		m.trafficHist = make(map[int][]int64)
-	}
-	seen := make(map[int]struct{})
-	for _, t := range m.manager.List() {
-		seen[t.ID] = struct{}{}
-		sample := t.UploadSpeed + t.DownloadSpeed
-		history := append(m.trafficHist[t.ID], sample)
-		if len(history) > 120 {
-			history = history[len(history)-120:]
-		}
-		m.trafficHist[t.ID] = history
-	}
-	for id := range m.trafficHist {
-		if _, ok := seen[id]; !ok {
-			delete(m.trafficHist, id)
-		}
-	}
-}
-
 type tickMsg struct{}
 
 type sizeMsg struct {
@@ -124,7 +103,6 @@ func (m Model) Init() tea.Cmd {
 			return tickMsg{}
 		}),
 		m.auth.listen(m.cancelCtx),
-		m.spinner.Tick,
 	)
 }
 

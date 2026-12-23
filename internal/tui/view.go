@@ -18,8 +18,6 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) renderView() string {
-	var b strings.Builder
-
 	width := renderWidth(m.width)
 	height := renderHeight(m.height)
 	if width < minTermWidth || height < 8 {
@@ -34,6 +32,17 @@ func (m Model) renderView() string {
 		return title + "\n" + body
 	}
 
+	// Modals use an opaque full-screen mask, so no underlying page is needed.
+	if modal := m.activeModal(width); modal.content != "" {
+		return overlayCentered("", modal, width, height)
+	}
+	var frame tunnelFrame
+	if m.screen == ScreenMain {
+		frame = m.tunnelFrame()
+	}
+	shortcuts := m.renderShortcuts(frame)
+
+	var b strings.Builder
 	var title string
 	if m.screen == ScreenSFTP {
 		title = fmt.Sprintf("inTun  %s", m.sftpHostLabel)
@@ -54,7 +63,8 @@ func (m Model) renderView() string {
 
 	switch m.screen {
 	case ScreenMain:
-		b.WriteString(m.renderMainScreen())
+		available := height - strings.Count(b.String(), "\n") - lipgloss.Height(shortcuts)
+		b.WriteString(m.renderMainScreen(frame, available))
 	case ScreenSelectHost:
 		b.WriteString(m.renderHostSelect())
 	case ScreenInputHost:
@@ -68,26 +78,24 @@ func (m Model) renderView() string {
 	}
 
 	content := b.String()
-	shortcuts := m.renderShortcuts()
 	remainingLines := height - lipgloss.Height(content+shortcuts)
 	if remainingLines > 0 {
 		content += strings.Repeat("\n", remainingLines)
 	}
-	content += shortcuts
-	if overlay := m.renderStatusOverlay(width); overlay.content != "" {
-		content = overlayCentered(content, overlay, width, height)
-	}
+	return content + shortcuts
+}
 
-	if m.auth.current != nil {
-		return overlayCentered(content, m.auth.view(width), width, height)
+func (m Model) activeModal(width int) ModalView {
+	switch {
+	case m.auth.current != nil:
+		return m.auth.view(width)
+	case m.confirmQuit:
+		return m.renderQuitConfirmModal(width)
+	case m.pendingTunnelCreate != nil:
+		return m.renderTunnelCreateConfirmModal(width)
+	default:
+		return m.renderStatusOverlay(width)
 	}
-	if m.confirmQuit {
-		return overlayCentered(content, m.renderQuitConfirmModal(width), width, height)
-	}
-	if m.pendingTunnelCreate != nil {
-		return overlayCentered(content, m.renderTunnelCreateConfirmModal(width), width, height)
-	}
-	return content
 }
 
 func (m Model) screenName() string {
@@ -151,54 +159,4 @@ func renderTopBar(width int, title, mode, version string) string {
 		Render("")
 	result := lipgloss.JoinHorizontal(lipgloss.Center, left, versionPill, modePill, rule, right)
 	return truncateANSI(result, width)
-}
-
-func (m Model) renderMainScreen() string {
-	var b strings.Builder
-	tunnels := m.manager.List()
-
-	if len(tunnels) == 0 {
-		empty := panelStyle(renderWidth(m.width), 5, false).
-			Render(lipgloss.Place(0, 3, lipgloss.Center, lipgloss.Center, mutedStyle.Render("No tunnels active. Press 'c' to create one.")))
-		return empty + "\n"
-	}
-
-	lineWidth := renderWidth(m.width)
-	contentWidth := lineWidth - 2
-	if contentWidth < 60 {
-		contentWidth = lineWidth
-	}
-
-	b.WriteString(m.renderTunnelSummary(contentWidth, len(tunnels)))
-	b.WriteString("\n")
-
-	rows := make([]string, 0, len(tunnels))
-	selectedStart := 0
-	selectedEnd := 0
-	line := 0
-	for i, tunnelSnapshot := range tunnels {
-		row := m.renderTunnelRow(tunnelSnapshot, i, contentWidth, i == m.selectedIndex)
-		rows = append(rows, row)
-		rowHeight := lipgloss.Height(row)
-		if i == m.selectedIndex {
-			selectedStart = line
-			selectedEnd = line + rowHeight - 1
-		}
-		line += rowHeight + 1
-	}
-	viewportModel := m.tunnelViewport
-	viewportModel.SetWidth(contentWidth)
-	viewportModel.SetHeight(max(4, m.height-9))
-	viewportModel.SetContent(strings.Join(rows, "\n"))
-	offset := selectedEnd - viewportModel.Height() + 1
-	if offset < 0 {
-		offset = 0
-	}
-	if selectedStart < offset {
-		offset = selectedStart
-	}
-	viewportModel.SetYOffset(offset)
-	b.WriteString(viewportModel.View())
-	b.WriteString("\n")
-	return b.String()
 }

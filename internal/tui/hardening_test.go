@@ -84,6 +84,9 @@ func TestPassphrasePromptAcceptsText(t *testing.T) {
 		m = updateModel(m, keyMsg(string(r)))
 	}
 	m = updateModel(m, keyEnter())
+	if m.auth.current != nil || m.auth.input != "" {
+		t.Fatal("submitted passphrase should clear the prompt and input")
+	}
 	select {
 	case got := <-response:
 		if !got.Accept || got.Password != input {
@@ -171,7 +174,7 @@ func TestTunnelViewportKeepsLargeSelectionVisible(t *testing.T) {
 		m.manager.Create("tunnel", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22")
 		m.selectedIndex = index
 	}
-	rendered := stripANSI(m.renderMainScreen())
+	rendered := stripANSI(m.View().Content)
 	if !strings.Contains(rendered, "#30") {
 		t.Fatalf("selected tunnel should remain visible:\n%s", rendered)
 	}

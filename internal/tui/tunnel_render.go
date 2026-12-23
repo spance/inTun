@@ -10,72 +10,15 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-func (m Model) renderTunnelSummary(width int, total int) string {
-	var running, connecting, stopped, errored int
-	var tx, rx int64
-	for _, t := range m.manager.List() {
-		switch t.Status {
-		case tunnel.StatusRunning:
-			running++
-		case tunnel.StatusConnecting:
-			connecting++
-		case tunnel.StatusStopped:
-			stopped++
-		case tunnel.StatusError:
-			errored++
-		}
-		tx += t.UploadBytes
-		rx += t.DownloadBytes
-	}
-	cards := []string{
-		metricPill("ALL", fmt.Sprintf("%d", total), accentStyle, false),
-		metricPill("RUN", fmt.Sprintf("%d", running), successStyle, running > 0),
-		metricPill("CONN", fmt.Sprintf("%d", connecting), warningStyle, connecting > 0),
-		metricPill("ERR", fmt.Sprintf("%d", errored), dangerStyle, errored > 0),
-		metricPill("STOP", fmt.Sprintf("%d", stopped), mutedStyle, false),
-	}
-	left := lipgloss.JoinHorizontal(lipgloss.Center, cards...)
-	right := metricPill("FLOW", formatTotal(tx, "TX")+"  "+formatTotal(rx, "RX"), accentStyle, false)
-	innerWidth := width - 2
-	if innerWidth < 1 {
-		innerWidth = width
-	}
-	gapWidth := innerWidth - lipgloss.Width(left) - lipgloss.Width(right)
-	if gapWidth < 1 {
-		gapWidth = 1
-	}
-	body := left + strings.Repeat(" ", gapWidth) + right
-	if lipgloss.Width(body) > innerWidth {
-		body = truncateANSI(body, innerWidth)
-	}
-	return lipgloss.NewStyle().
-		Width(width).
-		Border(uiBorder(), false, false, true, false).
-		BorderForeground(colorMuted).
-		PaddingBottom(1).
-		Render(body)
-}
-
-func metricPill(label, value string, valueStyle lipgloss.Style, emphasized bool) string {
-	style := lipgloss.NewStyle().
-		Background(colorPanel).
-		Padding(0, 1).
-		MarginRight(1)
-	if emphasized {
-		style = style.Background(colorGlass)
-	}
-	return style.Render(eyebrowStyle.Render(label) + " " + valueStyle.Bold(true).Render(value))
-}
-
-func (m Model) renderTunnelRow(t tunnel.Snapshot, idx, width int, focused bool) string {
-	status := tunnelStatusLabel(t)
+func (m Model) renderTunnelRow(t tunnel.Snapshot, width int, focused bool) string {
+	status := t.Status.String()
 	borderColor := colorSurface
-	if status == "Error" {
+	if t.Status == tunnel.StatusError {
 		borderColor = colorDangerDim
 	}
 	if focused {
 		borderColor = colorAccent
-		if status == "Error" {
+		if t.Status == tunnel.StatusError {
 			borderColor = colorDanger
 		}
 	}
@@ -89,16 +32,14 @@ func (m Model) renderTunnelRow(t tunnel.Snapshot, idx, width int, focused bool) 
 	}
 	statusBadge := lipgloss.NewStyle().
 		Foreground(colorPanel).
-		Background(statusColor(status)).
+		Background(statusColor(t.Status)).
 		Bold(true).
 		Padding(0, 1).
 		Render(status)
 	textW := width - 4
-	nameMax := textW - lipgloss.Width(statusBadge) - 18
-	if nameMax < 14 {
-		nameMax = 14
-	}
-	left := rowMutedStyle.Render(fmt.Sprintf("#%d", t.ID)) + rowTextStyle.Render(" ") + rowSelectedStyle.Render(truncate(t.Name, nameMax))
+	prefix := rowMutedStyle.Render(fmt.Sprintf("#%d ", t.ID))
+	nameMax := max(1, textW-lipgloss.Width(statusBadge)-lipgloss.Width(prefix)-1)
+	left := prefix + rowSelectedStyle.Render(truncate(t.Name, nameMax))
 	right := statusBadge
 	first := left + lipgloss.PlaceHorizontal(textW-lipgloss.Width(left), lipgloss.Right, right)
 	uploadSpeed := formatSpeed(t.UploadSpeed, "↑")
@@ -135,12 +76,7 @@ func (m Model) renderTunnelRow(t tunnel.Snapshot, idx, width int, focused bool) 
 		Width(width).
 		Border(uiBorder()).
 		BorderForeground(borderColor).
-		Padding(0, 1).
-		MarginBottom(1)
-	if focused {
-		rowStyle = rowStyle.BorderForeground(borderColor)
-	}
-	_ = idx
+		Padding(0, 1)
 	return rowStyle.Render(strings.Join(lines, "\n"))
 }
 
@@ -181,85 +117,6 @@ func renderTunnelRouteText(route string) string {
 	return b.String()
 }
 
-func renderTunnelFlowLine(t tunnel.Snapshot, history []int64, width int) string {
-	switch t.Status {
-	case tunnel.StatusRunning, tunnel.StatusConnecting:
-		return renderTrafficFlow(history, width)
-	case tunnel.StatusError:
-		return dangerStyle.Render(fitLine("flow paused  reconnect available", width))
-	case tunnel.StatusStopped:
-		return mutedStyle.Render(fitLine("flow stopped", width))
-	default:
-		return mutedStyle.Render(fitLine("flow unavailable", width))
-	}
-}
-
-func renderTrafficFlow(history []int64, width int) string {
-	if width < 20 {
-		width = 20
-	}
-	graphWidth := width
-	if graphWidth < 8 {
-		graphWidth = 8
-	}
-	if len(history) == 0 {
-		return mutedStyle.Render(strings.Repeat("·", graphWidth))
-	}
-	if len(history) > graphWidth {
-		history = history[len(history)-graphWidth:]
-	}
-	pad := graphWidth - len(history)
-	scale := int64(16 * 1024)
-	for _, sample := range history {
-		if sample > scale {
-			scale = sample
-		}
-	}
-	scale = max(scale, 64*1024)
-
-	blocks := []rune("▁▂▃▄▅▆▇█")
-	var b strings.Builder
-	if pad > 0 {
-		b.WriteString(mutedStyle.Render(strings.Repeat("·", pad)))
-	}
-	for _, sample := range history {
-		if sample <= 0 {
-			b.WriteString(mutedStyle.Render("·"))
-			continue
-		}
-		level := int((sample * int64(len(blocks)-1)) / scale)
-		if level < 0 {
-			level = 0
-		}
-		if level >= len(blocks) {
-			level = len(blocks) - 1
-		}
-		style := mutedStyle
-		if level >= 5 {
-			style = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280"))
-		} else if level >= 3 {
-			style = lipgloss.NewStyle().Foreground(lipgloss.Color("#56616F"))
-		}
-		b.WriteString(style.Render(string(blocks[level])))
-	}
-	return b.String()
-}
-
-func tunnelStatusLabel(t tunnel.Snapshot) string {
-	switch t.Status {
-	case tunnel.StatusRunning:
-		return "Running"
-	case tunnel.StatusError:
-		return "Error"
-	case tunnel.StatusConnecting:
-		return "Connecting"
-	case tunnel.StatusStopped:
-		return "Stopped"
-	default:
-		return "-"
-	}
-}
-
 func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) string {
 	if protocol == session.UDP {
 		return "UDP " + strings.ToUpper(t.String())
@@ -267,15 +124,15 @@ func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) str
 	return strings.ToUpper(t.String())
 }
 
-func statusColor(status string) color.Color {
+func statusColor(status tunnel.Status) color.Color {
 	switch status {
-	case "Running":
+	case tunnel.StatusRunning:
 		return colorSuccess
-	case "Connecting":
+	case tunnel.StatusConnecting:
 		return colorWarning
-	case "Error":
+	case tunnel.StatusError:
 		return colorDanger
-	case "Stopped":
+	case tunnel.StatusStopped:
 		return colorMuted
 	default:
 		return colorAccent
@@ -299,7 +156,7 @@ func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 	case session.FailureHostKeyNotCached:
 		return []string{
 			dangerStyle.Render("Host key not cached. Run manually:"),
-			selectedStyle.Render(fmt.Sprintf("ssh %s@%s -p %s", t.Endpoint.User, t.Endpoint.Host, t.Endpoint.Port)),
+			selectedStyle.Render(truncate(fmt.Sprintf("ssh %s@%s -p %s", t.Endpoint.User, t.Endpoint.Host, t.Endpoint.Port), width)),
 		}
 	case session.FailureSSHConnectionLost, session.FailureSSHKeepalive:
 		detail := ""
@@ -320,6 +177,6 @@ func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 			mutedStyle.Render(truncate("Install a compatible intun binary on the remote host and ensure it is in PATH.", width)),
 		}
 	default:
-		return []string{dangerStyle.Render("Error: " + truncate(errMsg, width))}
+		return []string{dangerStyle.Render(truncate("Error: "+errMsg, width))}
 	}
 }

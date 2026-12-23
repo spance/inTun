@@ -47,6 +47,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case spinner.TickMsg:
+		if !m.spinnerVisible() {
+			m.spinnerActive = false
+			return m, nil
+		}
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
@@ -63,7 +67,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sftpProgress.SetSpeed((snapshot.Done - m.sftpPrevDone) * 2)
 			m.sftpPrevDone = snapshot.Done
 		}
+		spin := m.startSpinner()
 		return m, tea.Batch(
+			spin,
 			tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
 				return tickMsg{}
 			}),

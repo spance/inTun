@@ -95,6 +95,7 @@ type runtimeState struct {
 
 type componentState struct {
 	spinner        spinner.Model
+	spinnerActive  bool
 	tunnelViewport viewport.Model
 	help           help.Model
 }

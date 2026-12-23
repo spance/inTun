@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/spance/intun/internal/session"
-	"github.com/spance/intun/internal/tunnel"
 )
 
 func (a authModel) view(width int) ModalView {
@@ -64,14 +63,7 @@ func (a authModel) view(width int) ModalView {
 }
 
 func (m Model) renderQuitConfirmModal(width int) ModalView {
-	liveCount := 0
-	for _, t := range m.manager.List() {
-		status := t.Status
-		if status == tunnel.StatusRunning || status == tunnel.StatusConnecting {
-			liveCount++
-		}
-	}
-
+	liveCount := m.tunnelFrame().liveCount()
 	return renderModalSpec(width, ModalSpec{
 		Title:    "Confirm Exit",
 		Severity: ModalWarning,

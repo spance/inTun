@@ -11,13 +11,13 @@ type shortcutCommand struct {
 	label string
 }
 
-func (m Model) renderShortcuts() string {
+func (m Model) renderShortcuts(frame tunnelFrame) string {
 	width := renderWidth(m.width)
 
 	var items []shortcutCommand
 	switch m.screen {
 	case ScreenMain:
-		items = m.mainShortcutCommands()
+		items = frame.mainShortcutCommands()
 	case ScreenSelectHost:
 		items = []shortcutCommand{
 			{"↑↓", "Navigate"},
@@ -85,17 +85,17 @@ func (m Model) renderShortcuts() string {
 	return commandBarStyle.Width(width).Render(lipgloss.PlaceHorizontal(width-2, lipgloss.Center, body))
 }
 
-func (m Model) mainShortcutCommands() []shortcutCommand {
+func (f tunnelFrame) mainShortcutCommands() []shortcutCommand {
 	items := []shortcutCommand{{"↑↓", "Navigate"}}
-	tunnels := m.manager.List()
-	if len(tunnels) == 0 || m.selectedIndex < 0 || m.selectedIndex >= len(tunnels) {
+	current, ok := f.current()
+	if !ok {
 		return append(items,
 			shortcutCommand{"c", "Create"},
 			shortcutCommand{"q", "Quit"},
 		)
 	}
 
-	switch tunnels[m.selectedIndex].Status {
+	switch current.Status {
 	case tunnel.StatusRunning:
 		items = append(items,
 			shortcutCommand{"f", "SFTP"},

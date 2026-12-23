@@ -4,11 +4,7 @@ import tea "charm.land/bubbletea/v2"
 
 func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" && !m.confirmQuit {
-		if m.hasLiveTunnels() {
-			m.confirmQuit = true
-			return m, nil
-		}
-		return m, tea.Quit
+		return m.requestQuit()
 	}
 	if m.auth.current != nil {
 		cmd := m.auth.key(m.cancelCtx, msg)
