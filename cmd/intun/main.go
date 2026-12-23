@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -22,15 +23,29 @@ import (
 var Version = "dev"
 
 func main() {
-	if err := run(); err != nil {
+	cmd := command{
+		relayInput:  os.Stdin,
+		relayOutput: os.Stdout,
+		stderr:      os.Stderr,
+		startUI:     func(model tea.Model) (tea.Model, error) { return tea.NewProgram(model).Run() },
+	}
+	if err := errors.Join(cmd.run(os.Args[1:]), logging.Close()); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "relay" {
-		if err := udprelay.RunCommand(context.Background(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+type command struct {
+	relayInput  io.Reader
+	relayOutput io.Writer
+	stderr      io.Writer
+	startUI     func(tea.Model) (tea.Model, error)
+}
+
+func (cmd command) run(args []string) error {
+	// The hidden relay speaks a binary protocol; never initialize the UI or write notices to stdout.
+	if len(args) > 0 && args[0] == "relay" {
+		if err := udprelay.RunCommand(context.Background(), args[1:], cmd.relayInput, cmd.relayOutput, cmd.stderr); err != nil {
 			return fmt.Errorf("UDP relay failed: %w", err)
 		}
 		return nil
@@ -38,11 +53,9 @@ func run() error {
 
 	hosts, err := config.ParseSSHConfig()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to parse ssh config: %v\n", err)
-		fmt.Fprintf(os.Stderr, "You can still create tunnels manually.\n\n")
+		fmt.Fprintf(cmd.stderr, "Warning: failed to parse ssh config: %v\nYou can still create tunnels manually.\n\n", err)
 	}
 
-	defer logging.Close()
 	history := openTunnelHistory()
 	defer history.Close()
 	prompts := make(session.Prompts, 10)
@@ -61,14 +74,14 @@ func run() error {
 	defer mon.Stop()
 
 	model := tui.NewModel(hosts, manager, prompts, Version)
-	p := tea.NewProgram(model)
-
-	finalModel, runErr := p.Run()
-	var closeErr error
-	if closer, ok := finalModel.(interface{ Close() error }); ok {
-		closeErr = closer.Close()
+	final, err := cmd.startUI(model)
+	// Tea returns a value model. The last one owns any active SFTP client;
+	// before the first update the initial model still owns the auth listener.
+	closer, ok := final.(io.Closer)
+	if !ok {
+		closer = model
 	}
-	return errors.Join(runErr, closeErr)
+	return errors.Join(err, closer.Close())
 }
 
 func openTunnelHistory() *tunnel.History {
