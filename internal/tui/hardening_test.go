@@ -187,14 +187,7 @@ func TestSFTPAsyncPreflightAndStaleNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTestModel(nil)
-	pending := sftpPendingSync{
-		focus:  0,
-		source: source,
-		target: "/remote/source.txt",
-		name:   "source.txt",
-		size:   4,
-	}
-	updated, cmd := m.preflightSingleSync(pending)
+	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: source, Target: "/remote/source.txt"})
 	m = runCommandChain(t, updated, cmd)
 	if !strings.Contains(m.statusMsg, "not connected") {
 		t.Fatalf("preflight status = %q", m.statusMsg)
@@ -228,31 +221,9 @@ func TestSFTPAsyncResultHandlers(t *testing.T) {
 
 	m.sftpOperationID = 2
 	m.sftpLoading = true
-	pending := sftpPendingSync{focus: 0, source: "/local/a", target: "/remote/a"}
-	m, cmd = m.handleSFTPSinglePreflightResult(sftpSinglePreflightResultMsg{
-		operationID: 2,
-		pending:     pending,
-		overwrites: sftp.OverwriteReport{
-			Count: 1,
-			Items: []sftp.ExistingItem{{Path: "/remote/a", Kind: "file"}},
-		},
-	})
-	if cmd != nil || !m.sftpOverwriteConfirm || m.sftpPendingSync.target != "/remote/a" {
-		t.Fatal("overwrite preflight should open the confirmation modal")
-	}
-
-	m.sftpOperationID = 3
-	m.sftpLoading = true
-	plan := sftp.SyncPlan{SourceRoot: "/local/dir", TargetRoot: "/remote/dir", TotalBytes: 10}
-	m = m.handleSFTPPlanResult(sftpPlanResultMsg{
-		operationID: 3,
-		focus:       0,
-		source:      plan.SourceRoot,
-		target:      plan.TargetRoot,
-		plan:        plan,
-	})
-	if !m.sftpSyncConfirm || m.sftpPendingDirPlan == nil {
-		t.Fatal("directory plan should open the sync confirmation modal")
+	m, cmd = m.handleSFTPPlanResult(sftpPlanResultMsg{operationID: 1, err: fmt.Errorf("stale")})
+	if cmd != nil || m.sftpPendingPlan != nil || !m.sftpLoading || m.statusMsg != "" {
+		t.Fatal("stale plan result should not replace the current operation")
 	}
 
 	m.sftpOperationID = 4

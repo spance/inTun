@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -59,7 +58,7 @@ func TestCopyWithContextDetectsShortWrite(t *testing.T) {
 	src := bytes.NewReader([]byte("hello"))
 	var dst shortWriter
 
-	err := copyWithContext(context.Background(), src, &dst, nil)
+	err := copyWithContext(context.Background(), src, &dst, make([]byte, transferBufferSize), src.Size(), nil)
 	if !errors.Is(err, io.ErrShortWrite) {
 		t.Fatalf("copyWithContext error = %v, want io.ErrShortWrite", err)
 	}
@@ -138,7 +137,7 @@ func TestProgressInfoSnapshot(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := int64(0); i < 100; i++ {
-			progress.SetRecursive(i, 100, "current.txt")
+			progress.Update(i, 100, "current.txt")
 		}
 	}()
 	go func() {
@@ -195,23 +194,6 @@ func TestRemotePathHelpers(t *testing.T) {
 		t.Fatalf("RemoteBase = %q, want file.txt", got)
 	}
 
-	rel, err := RemoteRel("/home/user", "/home/user/dir/file.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rel != "dir/file.txt" {
-		t.Fatalf("RemoteRel = %q, want dir/file.txt", rel)
-	}
-	rel, err = RemoteRel("/", "/home/user/file.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rel != "home/user/file.txt" {
-		t.Fatalf("RemoteRel root = %q, want home/user/file.txt", rel)
-	}
-	if _, err := RemoteRel("/home/user", "/other/file.txt"); err == nil {
-		t.Fatal("RemoteRel should reject paths outside base")
-	}
 }
 
 func TestCheckCanceled(t *testing.T) {
@@ -278,7 +260,7 @@ func TestTransferReportLimitsSkippedDetails(t *testing.T) {
 func TestOverwriteReportLimitsExistingDetails(t *testing.T) {
 	var report OverwriteReport
 	for i := 0; i < 7; i++ {
-		report.AddExisting("file", "file")
+		report.addExisting("file", "file")
 	}
 
 	if report.Count != 7 {
@@ -289,29 +271,6 @@ func TestOverwriteReportLimitsExistingDetails(t *testing.T) {
 	}
 	if !report.HasOverwrites() {
 		t.Fatal("report should indicate overwrite risk")
-	}
-}
-
-func TestLocalPathInfoDetectsExistingFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "file.txt")
-	if err := os.WriteFile(path, []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	entry, exists, err := LocalPathInfo(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !exists || FileEntryKind(entry) != "file" {
-		t.Fatalf("LocalPathInfo = %#v, %v, want existing file", entry, exists)
-	}
-	_, exists, err = LocalPathInfo(filepath.Join(tmpDir, "missing.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exists {
-		t.Fatal("missing path should not exist")
 	}
 }
 
@@ -340,68 +299,6 @@ func TestFileEntryKindClassifiesAllKnownTypes(t *testing.T) {
 	}
 }
 
-func TestLocalExistingKindDetectsMissingAndSymlink(t *testing.T) {
-	tmpDir := t.TempDir()
-	missing := filepath.Join(tmpDir, "missing")
-	kind, exists, err := localExistingKind(missing)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exists || kind != "" {
-		t.Fatalf("missing localExistingKind = %q/%v, want empty false", kind, exists)
-	}
-
-	target := filepath.Join(tmpDir, "target")
-	if err := os.WriteFile(target, []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(tmpDir, "link")
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	kind, exists, err = localExistingKind(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !exists || kind != "symbolic link" {
-		t.Fatalf("symlink localExistingKind = %q/%v, want symbolic link true", kind, exists)
-	}
-}
-
-func TestLocalDirectoryTargetConflictDetectsNonDirectories(t *testing.T) {
-	tmpDir := t.TempDir()
-	fileTarget := filepath.Join(tmpDir, "target")
-	if err := os.WriteFile(fileTarget, []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	var report OverwriteReport
-	inspectLocalDirectoryTarget(fileTarget, &report)
-	if report.Count != 1 || len(report.Items) != 1 || report.Items[0].Kind != "file" {
-		t.Fatalf("file target conflict report = %#v, want one file conflict", report)
-	}
-
-	report = OverwriteReport{}
-	dirTarget := filepath.Join(tmpDir, "dir")
-	if err := os.Mkdir(dirTarget, 0755); err != nil {
-		t.Fatal(err)
-	}
-	inspectLocalDirectoryTarget(dirTarget, &report)
-	if report.HasOverwrites() {
-		t.Fatalf("directory target should be allowed, got %#v", report)
-	}
-
-	report = OverwriteReport{}
-	linkTarget := filepath.Join(tmpDir, "link")
-	if err := os.Symlink(dirTarget, linkTarget); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	inspectLocalDirectoryTarget(linkTarget, &report)
-	if report.Count != 1 || report.Items[0].Kind != "symbolic link" {
-		t.Fatalf("symlink target conflict report = %#v, want symbolic link conflict", report)
-	}
-}
-
 func TestClientMethodsRespectCanceledContextBeforeRemoteIO(t *testing.T) {
 	client := NewClient(nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -410,41 +307,18 @@ func TestClientMethodsRespectCanceledContextBeforeRemoteIO(t *testing.T) {
 	if _, err := client.ReadRemoteDir(ctx, "/remote"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ReadRemoteDir error = %v, want context.Canceled", err)
 	}
-	if _, _, err := client.RemotePathInfo(ctx, "/remote/file"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("RemotePathInfo error = %v, want context.Canceled", err)
-	}
+
 	if _, err := client.Preview(ctx, "/remote/file"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Preview error = %v, want context.Canceled", err)
 	}
 	if err := client.Rename(ctx, "/old", "/new"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Rename error = %v, want context.Canceled", err)
 	}
-	if err := client.Download(ctx, "/remote/file", filepath.Join(t.TempDir(), "file"), nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Download error = %v, want context.Canceled", err)
+	if _, err := client.Plan(ctx, SyncRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Plan error = %v", err)
 	}
-	if err := client.Upload(ctx, filepath.Join(t.TempDir(), "file"), "/remote/file", nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Upload error = %v, want context.Canceled", err)
-	}
-	if _, err := client.DownloadDir(ctx, "/remote/dir", t.TempDir(), nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("DownloadDir error = %v, want context.Canceled", err)
-	}
-	if _, err := client.UploadDir(ctx, t.TempDir(), "/remote/dir", nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("UploadDir error = %v, want context.Canceled", err)
-	}
-	if _, err := client.UploadDirOverwriteReport(ctx, t.TempDir(), "/remote/dir"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("UploadDirOverwriteReport error = %v, want context.Canceled", err)
-	}
-	if _, err := client.DownloadDirOverwriteReport(ctx, "/remote/dir", t.TempDir()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("DownloadDirOverwriteReport error = %v, want context.Canceled", err)
-	}
-	if _, _, err := client.remoteExistingKind(ctx, "/remote/file"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("remoteExistingKind error = %v, want context.Canceled", err)
-	}
-	if _, err := client.PlanUploadDir(ctx, t.TempDir(), "/remote/dir"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("PlanUploadDir error = %v, want context.Canceled", err)
-	}
-	if _, err := client.PlanDownloadDir(ctx, "/remote/dir", t.TempDir()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("PlanDownloadDir error = %v, want context.Canceled", err)
+	if _, err := client.Execute(ctx, SyncPlan{}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Execute error = %v", err)
 	}
 }
 
@@ -456,7 +330,7 @@ func TestReportDefaultReasons(t *testing.T) {
 	}
 
 	var overwriteReport OverwriteReport
-	overwriteReport.AddExisting("/remote/file", "")
+	overwriteReport.addExisting("/remote/file", "")
 	if overwriteReport.Items[0].Kind != "existing target" {
 		t.Fatalf("empty overwrite kind = %q, want default", overwriteReport.Items[0].Kind)
 	}
@@ -468,7 +342,7 @@ func TestCopyWithContextCancelsBetweenChunks(t *testing.T) {
 
 	src := bytes.NewReader(bytes.Repeat([]byte("x"), 96*1024))
 	var dst bytes.Buffer
-	err := copyWithContext(ctx, src, &dst, func(int64) {
+	err := copyWithContext(ctx, src, &dst, make([]byte, transferBufferSize), src.Size(), func(int64) {
 		cancel()
 	})
 	if err != context.Canceled {
@@ -479,78 +353,6 @@ func TestCopyWithContextCancelsBetweenChunks(t *testing.T) {
 	}
 	if dst.Len() >= 96*1024 {
 		t.Fatalf("copy should stop before full input, copied %d", dst.Len())
-	}
-}
-
-func TestWalkLocalTreeStopsWhenContextCanceled(t *testing.T) {
-	tmpDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmpDir, "file.txt"), []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	visited := false
-	err := walkLocalTree(ctx, tmpDir, func(string, os.FileInfo) error {
-		visited = true
-		return nil
-	}, nil)
-	if err != context.Canceled {
-		t.Fatalf("walkLocalTree error = %v, want context.Canceled", err)
-	}
-	if visited {
-		t.Fatal("walkLocalTree should not visit entries after cancellation")
-	}
-}
-
-func TestWalkLocalTreeSkipsDirectoryWhenEntryRequestsSkipDir(t *testing.T) {
-	tmpDir := t.TempDir()
-	subDir := filepath.Join(tmpDir, "skip-me")
-	if err := os.Mkdir(subDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(subDir, "child.txt"), []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	var visited []string
-	err := walkLocalTree(context.Background(), tmpDir, func(path string, info os.FileInfo) error {
-		visited = append(visited, filepath.Base(path))
-		if info.IsDir() && path == subDir {
-			return filepath.SkipDir
-		}
-		return nil
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range visited {
-		if name == "child.txt" {
-			t.Fatalf("child inside skipped directory was visited: %v", visited)
-		}
-	}
-}
-
-func TestSkipLocalDirOnErrorSkipsDirectoriesOnly(t *testing.T) {
-	if err := skipLocalDirOnError(modeInfo{mode: os.ModeDir, dir: true}); err != filepath.SkipDir {
-		t.Fatalf("directory error = %v, want SkipDir", err)
-	}
-	if err := skipLocalDirOnError(modeInfo{mode: 0644}); err != nil {
-		t.Fatalf("file error = %v, want nil", err)
-	}
-}
-
-func TestTransferReportLocalWalkErrorRecordsAndSkipsDirectory(t *testing.T) {
-	var report TransferReport
-	errHandler := transferReportLocalWalkError(&report)
-	dirInfo := modeInfo{mode: os.ModeDir, dir: true}
-
-	err := errHandler("/private", dirInfo, os.ErrPermission)
-	if err != filepath.SkipDir {
-		t.Fatalf("directory error should request SkipDir, got %v", err)
-	}
-	if report.SkippedCount != 1 || !strings.Contains(report.Skipped[0].Reason, "permission") {
-		t.Fatalf("skip report = %#v, want permission detail", report)
 	}
 }
 
@@ -577,9 +379,9 @@ func TestNonRegularFileReasonClassifiesCommonTypes(t *testing.T) {
 	}
 }
 
-func TestProgressInfoSetDoneAndActive(t *testing.T) {
+func TestProgressInfoUpdateAndActive(t *testing.T) {
 	progress := NewProgressInfo("file.txt", 10)
-	progress.SetDone(7)
+	progress.Update(7, 10, "file.txt")
 	progress.SetActive(false)
 
 	snapshot := progress.Snapshot()

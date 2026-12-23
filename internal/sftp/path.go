@@ -1,7 +1,6 @@
 package sftp
 
 import (
-	"fmt"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
@@ -40,18 +39,7 @@ func RemoteBase(remotePath string) string {
 	return pathpkg.Base(remotePath)
 }
 
-func RemoteRel(base, target string) (string, error) {
-	base = pathpkg.Clean(base)
-	target = pathpkg.Clean(target)
-	if base == "." || base == "/" {
-		return strings.TrimPrefix(target, "/"), nil
-	}
-	if target == base {
-		return ".", nil
-	}
-	prefix := strings.TrimRight(base, "/") + "/"
-	if !strings.HasPrefix(target, prefix) {
-		return "", fmt.Errorf("%q is not under %q", target, base)
-	}
-	return strings.TrimPrefix(target, prefix), nil
+// ValidEntryName requires a single path component on both filesystems.
+func ValidEntryName(name string) bool {
+	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\\x00")
 }

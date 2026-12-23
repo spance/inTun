@@ -773,7 +773,7 @@ func TestStaleSFTPTransferResultIsIgnored(t *testing.T) {
 	m.sftpTransferring = true
 	m.sftpProgress = sftp.NewProgressInfo("file.txt", 100)
 
-	m = updateModel(m, sftpTransferResult{id: 1, err: fmt.Errorf("old failure"), direction: "upload"})
+	m = updateModel(m, sftpTransferResult{id: 1, err: fmt.Errorf("old failure")})
 
 	if !m.sftpTransferring {
 		t.Fatal("stale transfer result should not stop the current transfer")
@@ -785,17 +785,15 @@ func TestStaleSFTPTransferResultIsIgnored(t *testing.T) {
 
 func TestFormatSFTPTransferMessages(t *testing.T) {
 	result := sftpTransferResult{
-		err:       context.Canceled,
-		source:    "/local/file.txt",
-		target:    "/remote/file.txt",
-		direction: "upload",
+		err:     fmt.Errorf("copy: %w", context.Canceled),
+		request: sftp.SyncRequest{Direction: sftp.SyncUpload, Source: "/local/file.txt", Target: "/remote/file.txt"},
 	}
-	if got := formatSFTPTransferError(result); got != "SFTP upload cancelled" {
+	if got := formatTransferResult(result); got != "SFTP upload cancelled" {
 		t.Fatalf("cancel message = %q", got)
 	}
 
 	result.err = nil
-	got := formatSFTPTransferSuccess(result)
+	got := formatTransferResult(result)
 	if !strings.Contains(got, "SFTP upload complete") || !strings.Contains(got, "FROM: /local/file.txt") || !strings.Contains(got, "TO: /remote/file.txt") {
 		t.Fatalf("success message = %q", got)
 	}
@@ -807,54 +805,9 @@ func TestFormatSFTPTransferMessages(t *testing.T) {
 			{Path: "/remote/private", Reason: "permission denied"},
 		},
 	}
-	got = formatSFTPTransferSuccess(result)
-	if !strings.Contains(got, "Skipped 2 item(s)") || !strings.Contains(got, "/remote/link: symbolic link") {
+	got = formatTransferResult(result)
+	if !strings.Contains(got, "finished with skips: 0 file(s) copied") || !strings.Contains(got, "Skipped 2 item(s)") || !strings.Contains(got, "/remote/link: symbolic link") {
 		t.Fatalf("success message should include skipped summary: %q", got)
-	}
-}
-
-func TestFormatDirectorySyncConfirmMessageShowsDirection(t *testing.T) {
-	upload := formatDirectorySyncConfirmMessage(0, "/local/project", "/remote/project", sftp.OverwriteReport{})
-	if !strings.Contains(upload, "LOCAL -> REMOTE  UPLOAD") ||
-		!strings.Contains(upload, "SOURCE: LOCAL  /local/project") ||
-		!strings.Contains(upload, "DESTINATION: REMOTE  /remote/project") {
-		t.Fatalf("upload confirm message is unclear: %q", upload)
-	}
-
-	downloadReport := sftp.OverwriteReport{
-		Count: 1,
-		Items: []sftp.ExistingItem{{Path: "/local/project/existing.txt", Kind: "file"}},
-	}
-	download := formatDirectorySyncConfirmMessage(1, "/remote/project", "/local/project", downloadReport)
-	if !strings.Contains(download, "REMOTE -> LOCAL  DOWNLOAD") ||
-		!strings.Contains(download, "OVERWRITE: 1 existing target item(s)") ||
-		!strings.Contains(download, "/local/project/existing.txt: file") ||
-		!strings.Contains(download, "SOURCE: REMOTE  /remote/project") ||
-		!strings.Contains(download, "DESTINATION: LOCAL  /local/project") {
-		t.Fatalf("download confirm message is unclear: %q", download)
-	}
-
-	body, fields := modalMessageParts(download)
-	if len(body) < 3 || body[0] != "REMOTE -> LOCAL  DOWNLOAD" || !strings.Contains(body[1], "OVERWRITE") {
-		t.Fatalf("direction should be the primary modal body, got %#v", body)
-	}
-	if len(fields) != 2 || fields[0].Label != "SOURCE" || fields[1].Label != "DESTINATION" {
-		t.Fatalf("source/destination fields not parsed: %#v", fields)
-	}
-}
-
-func TestFormatFileOverwriteConfirmMessageShowsRisk(t *testing.T) {
-	report := sftp.OverwriteReport{
-		Count: 1,
-		Items: []sftp.ExistingItem{{Path: "/remote/file.txt", Kind: "file"}},
-	}
-	msg := formatFileOverwriteConfirmMessage(0, "/local/file.txt", "/remote/file.txt", report)
-	if !strings.Contains(msg, "LOCAL -> REMOTE  UPLOAD") ||
-		!strings.Contains(msg, "OVERWRITE FILE") ||
-		!strings.Contains(msg, "/remote/file.txt: file") ||
-		!strings.Contains(msg, "SOURCE: LOCAL  /local/file.txt") ||
-		!strings.Contains(msg, "DESTINATION: REMOTE  /remote/file.txt") {
-		t.Fatalf("file overwrite message is unclear: %q", msg)
 	}
 }
 
@@ -871,14 +824,8 @@ func TestValidateSingleSyncSourceRejectsLocalSymlink(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.sftpLocalDir = tmpDir
-	pending := sftpPendingSync{
-		focus:  0,
-		source: link,
-		target: "/remote/link.txt",
-		name:   "link.txt",
-		size:   1,
-	}
-	updated, cmd := m.preflightSingleSync(pending)
+	m.sftpClient = newSyncClient(t)
+	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: link, Target: "remote/link.txt"})
 	m = runCommandChain(t, updated, cmd)
 	if !strings.Contains(m.statusMsg, "symbolic link") {
 		t.Fatalf("statusMsg = %q, want symbolic link skip reason", m.statusMsg)
@@ -1004,45 +951,6 @@ func TestSFTPKeyFlowBlocksActionsDuringTransfer(t *testing.T) {
 	}
 }
 
-func TestSFTPConfirmCancelClearsPendingState(t *testing.T) {
-	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.sftpOverwriteConfirm = true
-	m.sftpOverwriteConfirmMsg = "overwrite?"
-	m.sftpPendingSync = sftpPendingSync{source: "/tmp/source", target: "/tmp/target"}
-
-	m = updateModel(m, keyEsc())
-
-	if m.sftpOverwriteConfirm || m.sftpOverwriteConfirmMsg != "" || m.sftpPendingSync != (sftpPendingSync{}) {
-		t.Fatalf("overwrite cancel should clear modal state: %#v", m)
-	}
-
-	m.sftpSyncConfirm = true
-	m.sftpSyncConfirmMsg = "sync?"
-	m = updateModel(m, keyEsc())
-	if m.sftpSyncConfirm || m.sftpSyncConfirmMsg != "" {
-		t.Fatalf("sync cancel should clear modal state: confirm=%v msg=%q", m.sftpSyncConfirm, m.sftpSyncConfirmMsg)
-	}
-}
-
-func TestSFTPDirectoryConfirmEnterClearsModalWithoutSelection(t *testing.T) {
-	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.sftpSyncConfirm = true
-	m.sftpSyncConfirmMsg = "confirm"
-	m.sftpFocus = 0
-	m.sftpCursor[0] = 0
-
-	m = updateModel(m, keyEnter())
-
-	if m.sftpSyncConfirm || m.sftpSyncConfirmMsg != "" {
-		t.Fatalf("confirm enter should clear modal state: confirm=%v msg=%q", m.sftpSyncConfirm, m.sftpSyncConfirmMsg)
-	}
-	if m.sftpTransferring {
-		t.Fatal("empty directory selection should not start transfer")
-	}
-}
-
 func TestSFTPRenameInputEditsAndEscCancels(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
@@ -1089,8 +997,7 @@ func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 	m.sftpCursor[1] = 1
 	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
-	updated, cmd := m.sftpStartSync()
-	m = updated.(Model)
+	m, cmd := m.startSync(false)
 
 	if cmd != nil {
 		t.Fatal("directory selected with remote file sync should not return a command")
@@ -1103,11 +1010,10 @@ func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 	}
 }
 
-func TestSFTPDoSingleSyncRejectsEmptyPending(t *testing.T) {
+func TestSFTPExecuteRejectsEmptyPlan(t *testing.T) {
 	m := newTestModel(nil)
 
-	updated, cmd := m.sftpDoSingleSync(sftpPendingSync{})
-	m = updated.(Model)
+	m, cmd := m.executeSync(sftp.SyncPlan{})
 
 	if cmd != nil {
 		t.Fatal("empty pending sync should not return a command")
@@ -1128,15 +1034,16 @@ func TestValidateSingleSyncSourceRejectsLocalDirectoryAndMissing(t *testing.T) {
 	}
 
 	m := newTestModel(nil)
-	updated, cmd := m.preflightSingleSync(sftpPendingSync{focus: 0, source: filepath.Join(tmpDir, "missing")})
+	m.sftpClient = newSyncClient(t)
+	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: filepath.Join(tmpDir, "missing"), Target: "remote/missing"})
 	m = runCommandChain(t, updated, cmd)
-	if !strings.Contains(m.statusMsg, "Source no longer exists") {
+	if !strings.Contains(m.statusMsg, "source no longer exists") {
 		t.Fatalf("missing source status=%q, want rejection", m.statusMsg)
 	}
 
-	updated, cmd = m.preflightSingleSync(sftpPendingSync{focus: 0, source: childDir})
+	updated, cmd = m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: childDir, Target: "remote/child"})
 	m = runCommandChain(t, updated, cmd)
-	if !strings.Contains(m.statusMsg, "Skipped non-regular file: directory") {
+	if !strings.Contains(m.statusMsg, "skipped non-regular file: directory") {
 		t.Fatalf("directory source status=%q, want non-regular rejection", m.statusMsg)
 	}
 }
@@ -1146,8 +1053,7 @@ func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 	m.screen = ScreenSFTP
 	m.sftpFocus = 0
 
-	updated, cmd := m.sftpStartRecursiveConfirm()
-	m = updated.(Model)
+	m, cmd := m.startSync(true)
 	if cmd != nil {
 		t.Fatal("missing recursive selection should not return a command")
 	}
@@ -1158,42 +1064,12 @@ func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 	m.statusMsg = ""
 	m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt"}}
 	m.sftpCursor[0] = 1
-	updated, cmd = m.sftpStartRecursiveConfirm()
-	m = updated.(Model)
+	m, cmd = m.startSync(true)
 	if cmd != nil {
 		t.Fatal("file recursive sync should not return a command")
 	}
 	if !strings.Contains(m.statusMsg, "Use [s] for file sync") {
 		t.Fatalf("statusMsg = %q, want file sync hint", m.statusMsg)
-	}
-}
-
-func TestSFTPDoRecursiveRejectsInvalidSelection(t *testing.T) {
-	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-
-	updated, cmd := m.sftpDoRecursive()
-	m = updated.(Model)
-	if cmd != nil || m.sftpTransferring {
-		t.Fatal("missing local recursive selection should not start transfer")
-	}
-
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt"}}
-	m.sftpCursor[0] = 1
-	updated, cmd = m.sftpDoRecursive()
-	m = updated.(Model)
-	if cmd != nil || m.sftpTransferring {
-		t.Fatal("local file recursive selection should not start transfer")
-	}
-
-	m.sftpFocus = 1
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "file.txt"}}
-	m.sftpCursor[1] = 1
-	updated, cmd = m.sftpDoRecursive()
-	m = updated.(Model)
-	if cmd != nil || m.sftpTransferring {
-		t.Fatal("remote file recursive selection should not start transfer")
 	}
 }
 
@@ -1432,7 +1308,7 @@ func TestStaleSFTPTransferResultKeepsTickAlive(t *testing.T) {
 	m.sftpTransferring = true
 	m.sftpProgress = sftp.NewProgressInfo("file.txt", 1)
 
-	m = updateModel(m, sftpTransferResult{id: 1, err: context.Canceled, direction: "download"})
+	m = updateModel(m, sftpTransferResult{id: 1, err: context.Canceled, request: sftp.SyncRequest{Direction: sftp.SyncDownload}})
 	updated, cmd := m.Update(tickMsg{})
 	m = updated.(Model)
 

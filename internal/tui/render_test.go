@@ -1000,7 +1000,7 @@ func TestRenderSFTPProgressClampsPercent(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.sftpDirection = "↑"
 	m.sftpProgress = sftp.NewProgressInfo("file.txt", 10)
-	m.sftpProgress.SetDone(20)
+	m.sftpProgress.Update(20, 10, "file.txt")
 
 	clean := stripANSI(m.renderSFTPProgress(20))
 	if !strings.Contains(clean, "100%") {
@@ -1012,7 +1012,7 @@ func TestRenderSFTPProgressFitsNarrowWidthWithLongSpeed(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.sftpDirection = "↓"
 	m.sftpProgress = sftp.NewProgressInfo("very-long-file-name-that-needs-middle-truncation.tar.gz", 100)
-	m.sftpProgress.SetDone(50)
+	m.sftpProgress.Update(50, 100, "very-long-file-name-that-needs-middle-truncation.tar.gz")
 	m.sftpProgress.SetSpeed(123456789)
 
 	const width = 20

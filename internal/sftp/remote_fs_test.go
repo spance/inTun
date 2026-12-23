@@ -72,11 +72,11 @@ func TestSyncConflictPrunesOnlyBlockedSubtree(t *testing.T) {
 	}
 	client := NewClient(fs)
 	defer client.Close()
-	plan, err := client.PlanDownloadDir(t.Context(), "/src", dst)
+	plan, err := client.Plan(t.Context(), SyncRequest{Direction: SyncDownload, Source: "/src", Target: dst, Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := client.ExecuteSyncPlan(t.Context(), plan, TransferOptions{}, nil)
+	report, err := client.Execute(t.Context(), plan.Confirmed(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,8 @@ func TestDownloadDirCopiesRegularFilesAndSkipsRemoteSpecials(t *testing.T) {
 	localRoot := filepath.Join(t.TempDir(), "download")
 	var progress []progressSample
 
-	report, err := client.DownloadDir(context.Background(), "/src", localRoot, func(done, total int64, file string) {
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncDownload, Source: "/src", Target: localRoot, Recursive: true})
+	report, err := client.Execute(t.Context(), plan.Confirmed(), func(done, total int64, file string) {
 		progress = append(progress, progressSample{done: done, total: total, file: file})
 	})
 	if err != nil {
@@ -144,7 +145,8 @@ func TestUploadDirCopiesRegularFilesAndSkipsLocalSymlink(t *testing.T) {
 	client := NewClient(remote)
 	var progress []progressSample
 
-	report, err := client.UploadDir(context.Background(), localRoot, "/dst", func(done, total int64, file string) {
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncUpload, Source: localRoot, Target: "/dst", Recursive: true})
+	report, err := client.Execute(t.Context(), plan.Confirmed(), func(done, total int64, file string) {
 		progress = append(progress, progressSample{done: done, total: total, file: file})
 	})
 	if err != nil {
@@ -175,7 +177,8 @@ func TestUploadDirRejectsRemoteFileTarget(t *testing.T) {
 	})
 	client := NewClient(remote)
 
-	report, err := client.UploadDir(context.Background(), localRoot, "/dst", nil)
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncUpload, Source: localRoot, Target: "/dst", Recursive: true})
+	report, err := client.Execute(t.Context(), plan.Confirmed(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,10 +204,7 @@ func TestDirectoryOverwriteReportsWithRemoteFS(t *testing.T) {
 	})
 	client := NewClient(remote)
 
-	uploadReport, err := client.UploadDirOverwriteReport(context.Background(), localRoot, "/dst")
-	if err != nil {
-		t.Fatal(err)
-	}
+	uploadReport := mustPlan(t, client, SyncRequest{Direction: SyncUpload, Source: localRoot, Target: "/dst", Recursive: true}).Summary().Overwrites
 	if uploadReport.Count != 1 || uploadReport.Items[0].Path != "/dst/file.txt" {
 		t.Fatalf("upload overwrite report = %#v, want /dst/file.txt", uploadReport)
 	}
@@ -216,10 +216,7 @@ func TestDirectoryOverwriteReportsWithRemoteFS(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localTarget, "existing.txt"), []byte("local"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	downloadReport, err := client.DownloadDirOverwriteReport(context.Background(), "/src", localTarget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	downloadReport := mustPlan(t, client, SyncRequest{Direction: SyncDownload, Source: "/src", Target: localTarget, Recursive: true}).Summary().Overwrites
 	if downloadReport.Count != 1 || downloadReport.Items[0].Path != filepath.Join(localTarget, "existing.txt") {
 		t.Fatalf("download overwrite report = %#v, want local existing file", downloadReport)
 	}

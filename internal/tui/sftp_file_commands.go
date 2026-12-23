@@ -131,13 +131,18 @@ func (m Model) handleSFTPRefreshResult(msg sftpRefreshResultMsg) Model {
 	if msg.remoteErr == nil {
 		m.sftpRemoteFiles = msg.remoteFiles
 	}
-	switch {
-	case msg.localErr != nil && msg.remoteErr != nil:
-		m.setStatusConfirm(fmt.Sprintf("Refresh failed\nLocal: %v\nRemote: %v", msg.localErr, msg.remoteErr))
-	case msg.localErr != nil:
-		m.setStatusConfirm(fmt.Sprintf("Refresh failed\nLocal: %v", msg.localErr))
-	case msg.remoteErr != nil:
-		m.setStatusConfirm(fmt.Sprintf("Refresh failed\nRemote: %v", msg.remoteErr))
+	if msg.localErr != nil || msg.remoteErr != nil {
+		detail := "Refresh failed"
+		if msg.localErr != nil {
+			detail += "\nLocal: " + safeInline(msg.localErr.Error())
+		}
+		if msg.remoteErr != nil {
+			detail += "\nRemote: " + safeInline(msg.remoteErr.Error())
+		}
+		if m.statusConfirm {
+			detail = m.statusMsg + "\n" + detail
+		}
+		m.setStatusConfirm(detail)
 	}
 	return m.normalizeSFTPScroll()
 }

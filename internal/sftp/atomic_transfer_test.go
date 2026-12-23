@@ -22,13 +22,14 @@ func TestDownloadRequiresOverwriteConfirmationAndCommitsAtomically(t *testing.T)
 		t.Fatal(err)
 	}
 
-	err := client.Download(context.Background(), "/remote/file.txt", target, nil)
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncDownload, Source: "/remote/file.txt", Target: target})
+	_, err := client.Execute(t.Context(), plan, nil)
 	if !errors.Is(err, ErrOverwriteConfirmationRequired) {
 		t.Fatalf("Download error = %v", err)
 	}
 	assertAtomicFileContent(t, target, "old-content")
 
-	err = client.DownloadWithOptions(context.Background(), "/remote/file.txt", target, TransferOptions{AllowOverwrite: true}, nil)
+	_, err = client.Execute(t.Context(), plan.Confirmed(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,8 @@ func TestUploadRequiresOverwriteConfirmationAndAtomicRemoteReplace(t *testing.T)
 		t.Fatal(err)
 	}
 
-	err := client.Upload(context.Background(), source, "/remote/file.txt", nil)
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncUpload, Source: source, Target: "/remote/file.txt"})
+	_, err := client.Execute(t.Context(), plan, nil)
 	if !errors.Is(err, ErrOverwriteConfirmationRequired) {
 		t.Fatalf("Upload error = %v", err)
 	}
@@ -57,7 +59,7 @@ func TestUploadRequiresOverwriteConfirmationAndAtomicRemoteReplace(t *testing.T)
 		t.Fatalf("remote content = %q", got)
 	}
 
-	err = client.UploadWithOptions(context.Background(), source, "/remote/file.txt", TransferOptions{AllowOverwrite: true}, nil)
+	_, err = client.Execute(t.Context(), plan.Confirmed(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,8 @@ func TestUploadRefusesUnsafeRemoteOverwriteWithoutPosixRename(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := client.UploadWithOptions(context.Background(), source, "/remote/file.txt", TransferOptions{AllowOverwrite: true}, nil)
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncUpload, Source: source, Target: "/remote/file.txt"})
+	_, err := client.Execute(t.Context(), plan.Confirmed(), nil)
 	if !errors.Is(err, ErrAtomicRemoteReplaceUnsupported) {
 		t.Fatalf("Upload error = %v", err)
 	}
@@ -98,12 +101,12 @@ func TestExecuteSyncPlanDoesNotTraverseRemoteTreeAgain(t *testing.T) {
 		"/remote/file.txt": fakeRemoteFile("content"),
 	})
 	client := NewClient(remote)
-	plan, err := client.PlanDownloadDir(context.Background(), "/remote", filepath.Join(t.TempDir(), "download"))
+	plan, err := client.Plan(t.Context(), SyncRequest{Direction: SyncDownload, Source: "/remote", Target: filepath.Join(t.TempDir(), "download"), Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	readDirCalls := remote.readDirCalls
-	if _, err := client.ExecuteSyncPlan(context.Background(), plan, TransferOptions{}, nil); err != nil {
+	if _, err := client.Execute(t.Context(), plan.Confirmed(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if remote.readDirCalls != readDirCalls {
@@ -124,7 +127,7 @@ func TestExecuteSyncPlanOnlyOverwritesTargetsApprovedByPlan(t *testing.T) {
 	if err := os.WriteFile(aPath, []byte("old-a"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := client.PlanDownloadDir(context.Background(), "/remote", localDir)
+	plan, err := client.Plan(t.Context(), SyncRequest{Direction: SyncDownload, Source: "/remote", Target: localDir, Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +135,7 @@ func TestExecuteSyncPlanOnlyOverwritesTargetsApprovedByPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report, err := client.ExecuteSyncPlan(context.Background(), plan, TransferOptions{
-		ApprovedOverwrites: plan.Overwrites.ApprovedPaths(),
-	}, nil)
+	report, err := client.Execute(t.Context(), plan.Confirmed(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,9 +166,11 @@ func TestCloseInterruptsBlockedOperation(t *testing.T) {
 	remote := newBlockingRemoteFS()
 	client := NewClient(remote)
 	target := filepath.Join(t.TempDir(), "target")
+	plan := mustPlan(t, client, SyncRequest{Direction: SyncDownload, Source: "/blocked", Target: target})
 	downloadDone := make(chan error, 1)
 	go func() {
-		downloadDone <- client.Download(context.Background(), "/blocked", target, nil)
+		_, err := client.Execute(t.Context(), plan, nil)
+		downloadDone <- err
 	}()
 	<-remote.openStarted
 
@@ -223,7 +226,9 @@ func (f *blockingRemoteFS) HasExtension(string) (string, bool)    { return "", f
 func (f *blockingRemoteFS) Create(string) (io.WriteCloser, error) { return nil, errors.New("blocked") }
 func (f *blockingRemoteFS) Remove(string) error                   { return nil }
 func (f *blockingRemoteFS) MkdirAll(string) error                 { return nil }
-func (f *blockingRemoteFS) Lstat(string) (os.FileInfo, error)     { return nil, os.ErrNotExist }
+func (f *blockingRemoteFS) Lstat(string) (os.FileInfo, error) {
+	return fakeRemoteFile("wait").info, nil
+}
 func (f *blockingRemoteFS) ReadDirContext(context.Context, string) ([]os.FileInfo, error) {
 	return nil, errors.New("blocked")
 }

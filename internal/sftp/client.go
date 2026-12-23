@@ -75,12 +75,8 @@ func (s *Client) Rename(ctx context.Context, oldPath, newPath string) error {
 		return err
 	}
 	defer done()
-	exists, err := remotePathExists(s.client, newPath)
-	if err != nil {
+	if _, err := checkDestination(s.client.Lstat, newPath, false); err != nil {
 		return err
-	}
-	if exists {
-		return ErrOverwriteConfirmationRequired
 	}
 	return s.client.Rename(oldPath, newPath)
 }

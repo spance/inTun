@@ -127,6 +127,10 @@ SFTP screen:
 | `q` / `Esc` | Close preview or exit SFTP |
 | `Enter` / `Esc` | Acknowledge transfer result notices |
 
+Sync uploads from **Local** and downloads from **Remote**. Confirm every directory sync and any file overwrite. Approval applies only to regular files found at those destination paths during the scan. A new conflict stops a single-file transfer or is skipped in a directory sync.
+
+Directory sync skips symbolic links, special files and inaccessible entries, then reports the skips. Cancelling or losing the session stops the transfer. Files already committed remain in place; a partially copied file does not replace its destination.
+
 ### Requirements
 
 - Go 1.26.11+ to build from source

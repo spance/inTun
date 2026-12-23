@@ -10,6 +10,8 @@ type SkippedItem struct {
 const maxSkippedDetails = 5
 
 type TransferReport struct {
+	FilesCopied  int
+	BytesCopied  int64
 	Skipped      []SkippedItem
 	SkippedCount int
 }
@@ -24,7 +26,6 @@ const maxExistingDetails = 5
 type OverwriteReport struct {
 	Items []ExistingItem
 	Count int
-	paths map[string]struct{}
 }
 
 func (r *TransferReport) addSkipped(path string, reason interface{}) {
@@ -49,10 +50,6 @@ func (r TransferReport) HasSkipped() bool {
 
 func (r *OverwriteReport) addExisting(path, kind string) {
 	r.Count++
-	if r.paths == nil {
-		r.paths = make(map[string]struct{})
-	}
-	r.paths[path] = struct{}{}
 	if len(r.Items) >= maxExistingDetails {
 		return
 	}
@@ -67,19 +64,4 @@ func (r *OverwriteReport) addExisting(path, kind string) {
 
 func (r OverwriteReport) HasOverwrites() bool {
 	return r.Count > 0
-}
-
-func (r *OverwriteReport) AddExisting(path, kind string) {
-	r.addExisting(path, kind)
-}
-
-func (r OverwriteReport) ApprovedPaths() map[string]struct{} {
-	paths := make(map[string]struct{}, len(r.paths)+len(r.Items))
-	for path := range r.paths {
-		paths[path] = struct{}{}
-	}
-	for _, item := range r.Items {
-		paths[item.Path] = struct{}{}
-	}
-	return paths
 }

@@ -18,9 +18,12 @@ func (s *Client) Preview(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer r.Close()
 	stopWatching := closeOnCancel(ctx, r)
-	defer stopWatching()
+	defer func() {
+		if stopWatching() {
+			_ = r.Close()
+		}
+	}()
 
 	buf := make([]byte, 4096)
 	if err := checkCanceled(ctx); err != nil {

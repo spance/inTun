@@ -4,205 +4,110 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 )
 
-func (s *Client) Download(ctx context.Context, remotePath, localPath string, progress func(int64)) error {
-	return s.DownloadWithOptions(ctx, remotePath, localPath, TransferOptions{}, progress)
-}
+const transferBufferSize = 32 * 1024
 
-func (s *Client) DownloadWithOptions(ctx context.Context, remotePath, localPath string, options TransferOptions, progress func(int64)) error {
-	_, done, err := s.beginOperation(ctx)
+func copyFile(ctx context.Context, src, dst syncEndpoint, entry syncEntry, buf []byte, progress func(int64)) error {
+	reader, err := src.Open(entry.source)
 	if err != nil {
-		return err
+		return fmt.Errorf("open source: %w", err)
 	}
-	defer done()
+	stopReader := closeOnCancel(ctx, reader)
+	defer func() {
+		if stopReader() {
+			_ = reader.Close()
+		}
+	}()
 
-	r, err := s.client.Open(remotePath)
+	file, err := dst.stage(entry.target, entry.replace)
 	if err != nil {
-		return err
+		return fmt.Errorf("stage destination: %w", err)
 	}
-	defer r.Close()
-	stopWatchingRemote := closeOnCancel(ctx, r)
-	defer stopWatchingRemote()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.remove()
+		}
+	}()
 
-	w, tempPath, err := createLocalTransferFile(localPath, options.AllowOverwrite)
+	stopWriter := closeOnCancel(ctx, file)
+	err = copyWithContext(ctx, reader, file, buf, entry.size, progress)
+	if err == nil && file.flush != nil {
+		err = file.flush()
+	}
+	if stopWriter() {
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if ctxErr := checkCanceled(ctx); ctxErr != nil {
+		return ctxErr
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("copy data: %w", err)
 	}
-	defer os.Remove(tempPath)
-	defer w.Close()
-	stopWatchingLocal := closeOnCancel(ctx, w)
-	defer stopWatchingLocal()
-
-	if err := copyWithContext(ctx, r, w, progress); err != nil {
-		return err
+	if err := file.commit(ctx); err != nil {
+		return fmt.Errorf("install destination: %w", err)
 	}
-	return commitLocalTransfer(w, tempPath, localPath, options.AllowOverwrite)
-}
-
-func (s *Client) Upload(ctx context.Context, localPath, remotePath string, progress func(int64)) error {
-	return s.UploadWithOptions(ctx, localPath, remotePath, TransferOptions{}, progress)
-}
-
-func (s *Client) UploadWithOptions(ctx context.Context, localPath, remotePath string, options TransferOptions, progress func(int64)) error {
-	_, done, err := s.beginOperation(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-
-	r, err := os.Open(localPath)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	stopWatchingLocal := closeOnCancel(ctx, r)
-	defer stopWatchingLocal()
-
-	if err := s.client.MkdirAll(RemoteDir(remotePath)); err != nil {
-		return err
-	}
-	w, tempPath, err := createRemoteTransferFile(s.client, remotePath, options.AllowOverwrite)
-	if err != nil {
-		return err
-	}
-	defer s.client.Remove(tempPath)
-	defer w.Close()
-	stopWatchingRemote := closeOnCancel(ctx, w)
-	defer stopWatchingRemote()
-
-	if err := copyWithContext(ctx, r, w, progress); err != nil {
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return commitRemoteTransfer(s.client, tempPath, remotePath, options.AllowOverwrite)
-}
-
-func (s *Client) copyRemoteToLocal(ctx context.Context, remotePath, localPath string, allowOverwrite bool) error {
-	if err := checkCanceled(ctx); err != nil {
-		return err
-	}
-	r, err := s.client.Open(remotePath)
-	if err != nil {
-		return fmt.Errorf("open remote file: %w", err)
-	}
-	defer r.Close()
-	stopWatchingRemote := closeOnCancel(ctx, r)
-	defer stopWatchingRemote()
-
-	w, tempPath, err := createLocalTransferFile(localPath, allowOverwrite)
-	if err != nil {
-		return fmt.Errorf("create local file: %w", err)
-	}
-	defer os.Remove(tempPath)
-	defer w.Close()
-	stopWatchingLocal := closeOnCancel(ctx, w)
-	defer stopWatchingLocal()
-
-	if err := copyWithContext(ctx, r, w, nil); err != nil {
-		return fmt.Errorf("copy file data: %w", err)
-	}
-	if err := commitLocalTransfer(w, tempPath, localPath, allowOverwrite); err != nil {
-		return fmt.Errorf("commit local file: %w", err)
-	}
+	committed = true
 	return nil
 }
 
-func (s *Client) copyLocalToRemote(ctx context.Context, localPath, remotePath string, allowOverwrite bool) error {
-	if err := checkCanceled(ctx); err != nil {
-		return err
-	}
-	r, err := os.Open(localPath)
-	if err != nil {
-		return fmt.Errorf("open local file: %w", err)
-	}
-	defer r.Close()
-	stopWatchingLocal := closeOnCancel(ctx, r)
-	defer stopWatchingLocal()
-
-	if err := s.client.MkdirAll(RemoteDir(remotePath)); err != nil {
-		return fmt.Errorf("create remote directory: %w", err)
-	}
-	w, tempPath, err := createRemoteTransferFile(s.client, remotePath, allowOverwrite)
-	if err != nil {
-		return fmt.Errorf("create remote file: %w", err)
-	}
-	defer s.client.Remove(tempPath)
-	defer w.Close()
-	stopWatchingRemote := closeOnCancel(ctx, w)
-	defer stopWatchingRemote()
-
-	if err := copyWithContext(ctx, r, w, nil); err != nil {
-		return fmt.Errorf("copy file data: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("close remote file: %w", err)
-	}
-	if err := commitRemoteTransfer(s.client, tempPath, remotePath, allowOverwrite); err != nil {
-		return fmt.Errorf("commit remote file: %w", err)
-	}
-	return nil
-}
-
-func copyWithContext(ctx context.Context, r io.Reader, w io.Writer, progress func(int64)) error {
-	buf := make([]byte, 32*1024)
+func copyWithContext(ctx context.Context, r io.Reader, w io.Writer, buf []byte, size int64, progress func(int64)) error {
 	var total int64
 	for {
 		if err := checkCanceled(ctx); err != nil {
 			return err
 		}
 		n, readErr := r.Read(buf)
+		if err := checkCanceled(ctx); err != nil {
+			return err
+		}
 		if n > 0 {
-			if err := checkCanceled(ctx); err != nil {
+			if int64(n) > size-total {
+				return fmt.Errorf("source grew beyond %d planned bytes", size)
+			}
+			written, err := w.Write(buf[:n])
+			total += int64(written)
+			if err != nil {
 				return err
 			}
-			written, writeErr := w.Write(buf[:n])
-			if writeErr != nil {
-				if ctxErr := checkCanceled(ctx); ctxErr != nil {
-					return ctxErr
-				}
-				return writeErr
-			}
 			if written != n {
-				if ctxErr := checkCanceled(ctx); ctxErr != nil {
-					return ctxErr
-				}
 				return io.ErrShortWrite
 			}
-			total += int64(n)
 			if progress != nil {
 				progress(total)
 			}
 		}
 		if readErr == io.EOF {
-			break
+			if total != size {
+				return fmt.Errorf("source size changed: expected %d bytes, read %d", size, total)
+			}
+			return checkCanceled(ctx)
 		}
 		if readErr != nil {
-			if ctxErr := checkCanceled(ctx); ctxErr != nil {
-				return ctxErr
-			}
 			return readErr
 		}
 	}
-	return checkCanceled(ctx)
 }
 
-func closeOnCancel(ctx context.Context, c io.Closer) func() {
-	if ctx == nil || c == nil {
-		return func() {}
+// The caller owns Close only if stop returns true. Otherwise wait until
+// cancellation has closed the handle before cleaning up its temporary file.
+func closeOnCancel(ctx context.Context, c io.Closer) func() bool {
+	if ctx == nil || ctx.Done() == nil || c == nil {
+		return func() bool { return true }
 	}
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = c.Close()
-		case <-done:
+	closed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.Close()
+		close(closed)
+	})
+	return func() bool {
+		if stop() {
+			return true
 		}
-	}()
-	return func() {
-		close(done)
+		<-closed
+		return false
 	}
 }

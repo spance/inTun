@@ -88,31 +88,8 @@ func (m Model) renderQuitConfirmModal(width int) ModalView {
 }
 
 func (m Model) renderStatusOverlay(width int) ModalView {
-	if m.sftpOverwriteConfirm {
-		body, fields := modalMessageParts(m.sftpOverwriteConfirmMsg)
-		return renderModalSpec(width, ModalSpec{
-			Title:    "Confirm Overwrite",
-			Severity: ModalDanger,
-			Body:     body,
-			Fields:   fields,
-			Actions: []ModalAction{
-				{Key: "Enter", Label: "Overwrite"},
-				{Key: "Esc", Label: "Cancel"},
-			},
-		})
-	}
-	if m.sftpSyncConfirm {
-		body, fields := modalMessageParts(m.sftpSyncConfirmMsg)
-		return renderModalSpec(width, ModalSpec{
-			Title:    "Confirm Directory Sync",
-			Severity: ModalWarning,
-			Body:     body,
-			Fields:   fields,
-			Actions: []ModalAction{
-				{Key: "Enter", Label: "Confirm"},
-				{Key: "Esc", Label: "Cancel"},
-			},
-		})
+	if m.sftpPendingPlan != nil {
+		return renderModalSpec(width, syncConfirmation(m.sftpPendingPlan.Summary()))
 	}
 	if m.statusMsg == "" {
 		return ModalView{}

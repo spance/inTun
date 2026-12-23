@@ -1,13 +1,14 @@
 package sftp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	pathpkg "path"
+	"path"
 	"path/filepath"
 )
 
@@ -16,126 +17,109 @@ var (
 	ErrAtomicRemoteReplaceUnsupported = errors.New("remote server does not support atomic file replacement")
 )
 
-type TransferOptions struct {
-	AllowOverwrite     bool
-	ApprovedOverwrites map[string]struct{}
+// Staging and installation happen in the same directory. A failed copy
+// removes only its temporary file, never the user's destination.
+type stagedFile struct {
+	io.WriteCloser
+	flush  func() error
+	commit func(context.Context) error
+	remove func() error
 }
 
-func (o TransferOptions) allowsOverwrite(path string) bool {
-	if o.AllowOverwrite {
-		return true
-	}
-	_, ok := o.ApprovedOverwrites[path]
-	return ok
-}
-
-func createLocalTransferFile(target string, allowOverwrite bool) (*os.File, string, error) {
-	if err := ensureLocalOverwriteAllowed(target, allowOverwrite); err != nil {
-		return nil, "", err
+func (localSide) stage(target string, replace bool) (stagedFile, error) {
+	existing, err := checkDestination(os.Lstat, target, replace)
+	if err != nil {
+		return stagedFile{}, err
 	}
 	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, "", err
-	}
+
 	file, err := os.CreateTemp(dir, "."+filepath.Base(target)+".intun-*")
 	if err != nil {
-		return nil, "", err
+		return stagedFile{}, err
 	}
+	temp := file.Name()
 	mode := os.FileMode(0644)
-	if info, statErr := os.Lstat(target); statErr == nil && info.Mode().IsRegular() {
-		mode = info.Mode().Perm()
+	if existing != nil {
+		mode = existing.Mode().Perm()
 	}
 	if err := file.Chmod(mode); err != nil {
 		_ = file.Close()
-		_ = os.Remove(file.Name())
-		return nil, "", err
+		_ = os.Remove(temp)
+		return stagedFile{}, err
 	}
-	return file, file.Name(), nil
+	return stagedFile{
+		WriteCloser: file,
+		flush:       file.Sync,
+		remove:      func() error { return os.Remove(temp) },
+		commit: func(ctx context.Context) error {
+			info, err := checkDestination(os.Lstat, target, replace)
+			if err != nil {
+				return err
+			}
+			if err := checkCanceled(ctx); err != nil {
+				return err
+			}
+			if info == nil {
+				return installLocalFile(temp, target)
+			}
+			return replaceLocalFile(temp, target)
+		},
+	}, nil
 }
 
-func commitLocalTransfer(file *os.File, tempPath, target string, allowOverwrite bool) error {
-	if err := file.Sync(); err != nil {
-		return err
+func (r remoteSide) stage(target string, replace bool) (stagedFile, error) {
+	existing, err := checkDestination(r.Lstat, target, replace)
+	if err != nil {
+		return stagedFile{}, err
 	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := ensureLocalOverwriteAllowed(target, allowOverwrite); err != nil {
-		return err
-	}
-	if !allowOverwrite {
-		return installLocalFile(tempPath, target)
-	}
-	return replaceLocalFile(tempPath, target)
-}
-
-func ensureLocalOverwriteAllowed(target string, allowOverwrite bool) error {
-	_, err := os.Lstat(target)
-	switch {
-	case err == nil && !allowOverwrite:
-		return ErrOverwriteConfirmationRequired
-	case err == nil:
-		return nil
-	case os.IsNotExist(err):
-		return nil
-	default:
-		return fmt.Errorf("inspect local destination: %w", err)
-	}
-}
-
-func createRemoteTransferFile(client RemoteFS, target string, allowOverwrite bool) (io.WriteCloser, string, error) {
-	if err := ensureRemoteOverwriteAllowed(client, target, allowOverwrite); err != nil {
-		return nil, "", err
+	_, canReplace := r.HasExtension("posix-rename@openssh.com")
+	if existing != nil && !canReplace {
+		return stagedFile{}, ErrAtomicRemoteReplaceUnsupported
 	}
 	suffix, err := randomTransferSuffix()
 	if err != nil {
-		return nil, "", err
+		return stagedFile{}, err
 	}
-	tempPath := JoinRemotePath(RemoteDir(target), "."+pathpkg.Base(target)+".intun-"+suffix)
-	writer, err := client.Create(tempPath)
+	temp := path.Join(path.Dir(target), "."+RemoteBase(target)+".intun-"+suffix)
+	writer, err := r.Create(temp)
 	if err != nil {
-		return nil, "", err
+		return stagedFile{}, err
 	}
-	return writer, tempPath, nil
+	return stagedFile{
+		WriteCloser: writer,
+		remove:      func() error { return r.Remove(temp) },
+		commit: func(ctx context.Context) error {
+			info, err := checkDestination(r.Lstat, target, replace)
+			if err != nil {
+				return err
+			}
+			if err := checkCanceled(ctx); err != nil {
+				return err
+			}
+			if info == nil {
+				return r.Rename(temp, target)
+			}
+			if !canReplace {
+				return ErrAtomicRemoteReplaceUnsupported
+			}
+			return r.PosixRename(temp, target)
+		},
+	}, nil
 }
 
-func commitRemoteTransfer(client RemoteFS, tempPath, target string, allowOverwrite bool) error {
-	exists, err := remotePathExists(client, target)
-	if err != nil {
-		return err
-	}
-	if exists {
-		if !allowOverwrite {
-			return ErrOverwriteConfirmationRequired
-		}
-		if _, ok := client.HasExtension("posix-rename@openssh.com"); !ok {
-			return ErrAtomicRemoteReplaceUnsupported
-		}
-		return client.PosixRename(tempPath, target)
-	}
-	return client.Rename(tempPath, target)
-}
-
-func ensureRemoteOverwriteAllowed(client RemoteFS, target string, allowOverwrite bool) error {
-	exists, err := remotePathExists(client, target)
-	if err != nil {
-		return err
-	}
-	if exists && !allowOverwrite {
-		return ErrOverwriteConfirmationRequired
-	}
-	return nil
-}
-
-func remotePathExists(client RemoteFS, target string) (bool, error) {
-	_, err := client.Lstat(target)
+func checkDestination(lstat func(string) (os.FileInfo, error), target string, replace bool) (os.FileInfo, error) {
+	info, err := lstat(target)
 	switch {
-	case err == nil:
-		return true, nil
 	case os.IsNotExist(err):
-		return false, nil
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("inspect destination: %w", err)
+	case !replace:
+		return nil, ErrOverwriteConfirmationRequired
+	case !isSyncableRegularFile(info):
+		return nil, fmt.Errorf("destination is a %s", nonRegularFileReason(info))
 	default:
-		return false, fmt.Errorf("inspect remote destination: %w", err)
+		return info, nil
 	}
 }
 

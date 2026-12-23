@@ -30,33 +30,13 @@ func (m Model) handleSFTPKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.sftpOverwriteConfirm {
+	if plan := m.sftpPendingPlan; plan != nil {
 		switch {
 		case matchKey(msg, keys.Confirm):
-			pending := m.sftpPendingSync
-			pending.allowOverwrite = true
-			m.sftpOverwriteConfirm = false
-			m.sftpOverwriteConfirmMsg = ""
-			m.sftpPendingSync = sftpPendingSync{}
-			return m.sftpDoSingleSync(pending)
+			m.sftpPendingPlan = nil
+			return m.executeSync(plan.Confirmed())
 		case matchKey(msg, keys.Cancel):
-			m.sftpOverwriteConfirm = false
-			m.sftpOverwriteConfirmMsg = ""
-			m.sftpPendingSync = sftpPendingSync{}
-		}
-		return m, nil
-	}
-
-	if m.sftpSyncConfirm {
-		switch {
-		case matchKey(msg, keys.Confirm):
-			m.sftpSyncConfirm = false
-			m.sftpSyncConfirmMsg = ""
-			return m.sftpDoRecursive()
-		case matchKey(msg, keys.Cancel):
-			m.sftpSyncConfirm = false
-			m.sftpSyncConfirmMsg = ""
-			m.sftpPendingDirPlan = nil
+			m.sftpPendingPlan = nil
 		}
 		return m, nil
 	}
@@ -92,10 +72,7 @@ func (m Model) handleSFTPKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.sftpTransferring = false
 		m.sftpLoading = false
 		m.sftpLoadingLabel = ""
-		m.sftpOverwriteConfirm = false
-		m.sftpOverwriteConfirmMsg = ""
-		m.sftpPendingSync = sftpPendingSync{}
-		m.sftpPendingDirPlan = nil
+		m.sftpPendingPlan = nil
 		m.screen = ScreenMain
 		if client == nil {
 			return m, nil
@@ -137,18 +114,12 @@ func (m Model) handleSFTPKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case matchKey(msg, keys.Open):
 		return m.sftpEnterDir()
-	case matchKey(msg, keys.Sync):
+	case matchKey(msg, keys.Sync), matchKey(msg, keys.SyncDir):
 		if m.sftpTransferring {
 			m.setStatusMsg("Wait for transfer to complete")
 			return m, nil
 		}
-		return m.sftpStartSync()
-	case matchKey(msg, keys.SyncDir):
-		if m.sftpTransferring {
-			m.setStatusMsg("Wait for transfer to complete")
-			return m, nil
-		}
-		return m.sftpStartRecursiveConfirm()
+		return m.startSync(matchKey(msg, keys.SyncDir))
 	case matchKey(msg, keys.Preview):
 		if m.sftpTransferring {
 			m.setStatusMsg("Wait for transfer to complete")

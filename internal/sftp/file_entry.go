@@ -92,17 +92,6 @@ func nonRegularFileReason(info os.FileInfo) string {
 	}
 }
 
-func localExistingKind(path string) (string, bool, error) {
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return existingItemKind(info), true, nil
-}
-
 func existingItemKind(info os.FileInfo) string {
 	if info == nil {
 		return "existing target"

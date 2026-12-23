@@ -56,59 +56,36 @@ type noticeState struct {
 }
 
 type sftpState struct {
-	sftpClient              *sftp.Client
-	sftpLocalDir            string
-	sftpRemoteDir           string
-	sftpLocalFiles          []sftp.FileEntry
-	sftpRemoteFiles         []sftp.FileEntry
-	sftpFocus               int
-	sftpCursor              [2]int
-	sftpScroll              [2]int
-	sftpTransferring        bool
-	sftpProgress            *sftp.ProgressInfo
-	sftpPreview             string
-	sftpPreviewing          bool
-	sftpLoading             bool
-	sftpLoadingLabel        string
-	sftpOperationID         int
-	sftpOperationCancel     context.CancelFunc
-	sftpCancel              context.CancelFunc
-	sftpTransferID          int
-	sftpTunnelID            int
-	sftpHostLabel           string
-	sftpDirection           string
-	sftpPrevDone            int64
-	sftpRenaming            bool
-	sftpRenameInput         string
-	sftpSyncConfirm         bool
-	sftpSyncConfirmMsg      string
-	sftpOverwriteConfirm    bool
-	sftpOverwriteConfirmMsg string
-	sftpPendingSync         sftpPendingSync
-	sftpPendingDirPlan      *sftp.SyncPlan
+	sftpClient          *sftp.Client
+	sftpLocalDir        string
+	sftpRemoteDir       string
+	sftpLocalFiles      []sftp.FileEntry
+	sftpRemoteFiles     []sftp.FileEntry
+	sftpFocus           int
+	sftpCursor          [2]int
+	sftpScroll          [2]int
+	sftpTransferring    bool
+	sftpProgress        *sftp.ProgressInfo
+	sftpPreview         string
+	sftpPreviewing      bool
+	sftpLoading         bool
+	sftpLoadingLabel    string
+	sftpOperationID     int
+	sftpOperationCancel context.CancelFunc
+	sftpCancel          context.CancelFunc
+	sftpTransferID      int
+	sftpTunnelID        int
+	sftpHostLabel       string
+	sftpDirection       string
+	sftpPrevDone        int64
+	sftpRenaming        bool
+	sftpRenameInput     string
+	sftpPendingPlan     *sftp.SyncPlan
 }
 
 type pendingTunnelCreate struct {
 	localAddr  string
 	remoteAddr string
-}
-
-type sftpPendingSync struct {
-	focus          int
-	source         string
-	target         string
-	name           string
-	size           int64
-	allowOverwrite bool
-}
-
-type sftpTransferResult struct {
-	id        int
-	err       error
-	source    string
-	target    string
-	direction string
-	report    sftp.TransferReport
 }
 
 type runtimeState struct {

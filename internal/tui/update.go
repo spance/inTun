@@ -85,10 +85,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleSFTPRenameResult(msg)
 	case sftpRefreshResultMsg:
 		return m.handleSFTPRefreshResult(msg), nil
-	case sftpSinglePreflightResultMsg:
-		return m.handleSFTPSinglePreflightResult(msg)
 	case sftpPlanResultMsg:
-		return m.handleSFTPPlanResult(msg), nil
+		return m.handleSFTPPlanResult(msg)
 	case sftpTransferResult:
 		return m.handleSFTPTransferResult(msg)
 	}
