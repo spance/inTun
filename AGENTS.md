@@ -15,10 +15,17 @@ cmd/intun/
 internal/
   ├── config/
   │   └── config.go            # OpenSSH config resolver: Include, wildcard defaults, identities, ProxyJump, GroupLabels
+  ├── session/
+  │   ├── session.go           # SSH profiles, endpoints, state events, connection and executor contracts
+  │   ├── forward.go / addr.go # ForwardSpec direction/protocol model and address parsing
+  │   ├── auth.go              # Cancellable prompts and per-question deadlines
+  │   └── failure.go           # Typed transport failures
   ├── platform/
-  │   ├── platform.go          # Core interfaces and ForwardSpec direction/protocol model
   │   ├── platform_ssh.go      # SSHExecutor connection and ProxyJump orchestration
-  │   ├── ssh_connection.go    # Thread-safe SSH runtime, health checks, stats, forwards, and SFTP access
+  │   ├── handshake.go         # Dial and handshake cancellation; pause network timeout for prompts
+  │   ├── ssh_connection.go    # Thread-safe SSH runtime, state notifications and forward ownership
+  │   ├── health.go            # Independent SSH keepalive and cached RTT
+  │   ├── sftp.go              # SFTP driver adapter and connection-loss classification
   │   ├── forward_dispatch.go  # Forwarder selection for TCP and UDP implementations
   │   ├── forward.go           # Local/Remote/Dynamic TCP forwarding
   │   ├── socks5.go            # Stream-exact SOCKS5 parser with IPv4/domain/IPv6 support
@@ -35,13 +42,17 @@ internal/
   ├── tunnel/
   │   ├── tunnel.go            # Domain model and immutable snapshots
   │   ├── manager.go           # CRUD, executor orchestration, and SFTP access
-  │   └── runtime.go           # Generation-safe lifecycle and cumulative runtime statistics
+  │   ├── runtime.go           # Generation-safe connection lifecycle
+  │   ├── metrics.go           # Cumulative counters and rate sampling
+  │   └── history.go           # Last successful mappings per profile and forward mode
   ├── monitor/
-  │   └── monitor.go           # Stats polling, ping every 5 ticks (1s interval), synchronous updates
+  │   └── monitor.go           # Synchronous statistics sampling at 1s intervals, no network I/O
   ├── sftp/
   │   ├── client.go            # Context-aware serialized SFTP operation lifecycle
   │   ├── atomic_transfer.go   # Temporary-file writes and atomic local/remote replacement
-  │   └── sync_plan.go         # One-pass immutable recursive synchronization plan
+  │   ├── sync_endpoint.go     # Local and remote filesystem operations
+  │   ├── sync_plan.go         # Session-bound immutable file and directory manifests
+  │   └── sync_execute.go      # Plan validation, execution, progress and skip handling
   ├── udprelay/
   │   ├── protocol.go          # Versioned, length-delimited UDP frame codec
   │   ├── transport.go         # Concurrent-safe framed stream transport abstraction
@@ -53,6 +64,9 @@ internal/
   └── tui/
       ├── tui.go / state.go    # Root model composed from domain-specific state groups
       ├── components.go        # Bubbles v2 text input, spinner, viewport, and help components
+      ├── auth.go              # Serialized Tea prompt handling and expiry
+      ├── tunnel_list.go       # One frame snapshot and selection-aware row rendering
+      ├── traffic.go           # Bounded traffic history and flow graph
       ├── host_select.go       # Searchable SSH hosts and manual destination input
       ├── modal.go             # Reusable full-screen modal overlay
       ├── tunnel_create_confirm.go # Remote UDP exposure confirmation
@@ -76,7 +90,7 @@ internal/
 
 ### SSH Connection Flow
 1. Manager.Create()/CreateWithProtocol() builds a ForwardSpec -> executor.Connect()
-2. SSHExecutor.connect() parses SSH config, loads identity files
+2. SSHExecutor.Connect() receives the resolved config and connects to each jump and destination
 3. HostKeyCallback wraps VerifyHostKey() with original host:port
 4. VerifyHostKey() uses knownhosts callback with "host:port" format (required!)
 5. On unknown host: handleUnknownHost() sends AuthRequest to TUI via channel
@@ -85,25 +99,25 @@ internal/
 
 ### Connection Health
 - TCP keepalive: 30s interval via net.Dialer.KeepAlive
-- SSH keepalive: goroutine sends keepalive@openssh.org every 10s
+- SSH keepalive: each session probes every 5s with a 5s timeout
 - Connection loss: detected via keepalive failure + client.Wait() error
 - No ping-fail-count based detection (removed due to false positives)
 
 ### Thread Safety
-- **SSHConnection**: mu protects client, forwards, exited, lastError; addForward() rejects and closes late forwards after Stop
+- **SSHConnection**: mu protects client, forwards, exited, state and observer; addForward() rejects and closes late forwards after Stop
 - **Tunnel**: private mutable runtime state; external consumers receive immutable `Snapshot` values
 - **Manager**: generation IDs and per-run contexts reject late Connect results after Stop/Delete/Restart; Delete is terminal even for stale references
-- **Monitor**: synchronous updateTunnelStats() (no goroutine per tunnel)
+- **Monitor**: calls Sampler.Sample() synchronously; readiness and failures arrive separately via Connection.Observe()
 - **KnownHosts**: RWMutex on callback access
-- **Auth requests**: channel-based with queue in TUI
-- **SFTP Client**: mu serializes operations and Close(); every file operation accepts a context
+- **Auth requests**: one Tea command receives from session.Prompts; cancellation dismisses only the matching prompt
+- **SFTP Client**: a context-aware operation gate serializes work; CloseContext can interrupt a blocked operation
 - **SFTP ProgressInfo**: RWMutex protects transfer progress; TUI reads via Snapshot()
 - **SFTP commands**: all TUI disk/network I/O runs in Tea commands; operation and transfer IDs discard stale results
 - **SFTP exit**: cancellation is immediate and client close runs asynchronously
 
 ### Statistics
 - Interval: 1 second (monitor tick)
-- Ping frequency: every 5 ticks (5 seconds)
+- RTT: sampled from the SSH keepalive cache, independent of monitor ticks
 - Speed: ↑/↓ prefix, TX/RX for totals
 - Format units: KB, MB only (no B)
 
@@ -112,14 +126,14 @@ internal/
 - SSH agent uses Unix sockets or Windows OpenSSH named pipes
 - Supports `Include`, wildcard defaults, and comma-separated ProxyJump chains
 - Host key verification with interactive prompt
-- Password and keyboard-interactive auth support with TUI prompts
+- Password and keyboard-interactive auth ask one question at a time; the 10s handshake timer pauses during each prompt
 
 ### UI Layout
-- Long tunnel lists use a Bubbles viewport and remain selection-aware
+- Long tunnel lists render the selection and its visible neighbors into a Bubbles viewport; summary, rows and shortcuts share one snapshot
 - SFTP uses dual panels on wide terminals and the focused panel on compact terminals
 - Selected row: white text, badge rendered separately (no ANSI nesting)
 - Status badges: background colors (Running=green, Stopped=gray, Error=red, Connecting=yellow)
-- Speed line: left-aligned, 4-space indent, matches IP column above
+- Speeds and totals are right-aligned on the route line; flow history occupies the next line
 - Use `lipgloss.Width()` for ANSI-aware width calculations
 - Modal dialogs use `ModalSpec` and a full-screen mask that only renders the centered modal rectangle
 - SFTP has no separate tab row; focus is shown by a highlighted Local/Remote panel title badge
@@ -143,12 +157,13 @@ internal/
 - UDP-over-TCP is not suitable for latency-sensitive media, gaming, or QUIC because of TCP head-of-line blocking
 
 ### SFTP File Manager
-- Entry: press `f` on Running tunnel, reuses SSH connection via SFTPCapable interface
+- Entry: press `f` on Running tunnel, reuses SSH connection via sftp.Provider
 - Dual-panel: left=Local, right=Remote, Tab switches focus
 - Navigation: arrows and PgUp/PgDn scroll long lists; Enter opens directory or parent
 - Operations: Sync selected file (`s`), recursive directory sync (`r` with confirm modal), rename (`n`), preview (`v`)
 - Sync direction follows the active panel: Local uploads to Remote, Remote downloads to Local
-- Recursive sync executes the immutable preflight plan, skips links/non-regular or unreadable entries, and only overwrites the exact paths the user approved
+- Client.Plan() inspects both single files and directories. Client.Execute() checks plan ownership and requires confirmation for recursive sync or any overwrite
+- Recursive sync skips links, non-regular or unreadable entries; cancellation or session loss aborts the operation
 - File commits use temporary files and no-replace installation; newly appeared destinations are never overwritten without a fresh confirmation
 - Rename accepts basename-only names and rejects path separators, `.` and `..`
 - Preview reads the first 4KB of a file

@@ -174,7 +174,7 @@ Supported fields:
 - **UDP Roles**: `PeerRelay` owns the listener and peer associations; `TargetRelay` owns one target socket per association. Local and Remote modes swap which side runs each role
 - **Statistics**: 1s interval sampling, 5s interval ping, TX/RX totals with ↑↓ speed indicators
 - **TUI Architecture**: Domain state groups, typed asynchronous commands, stale-result IDs, viewport-based tunnel lists, and acknowledged modal results
-- **SFTP Safety**: Atomic temporary-file replacement, path-scoped overwrite approval, no-replace rename, immutable recursive sync plans, and context-aware cancellation
+- **SFTP Safety**: Atomic temporary-file replacement, path-scoped overwrite approval, no-replace rename, session-bound immutable sync plans, and context-aware cancellation
 
 ## Development
 

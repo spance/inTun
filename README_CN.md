@@ -174,7 +174,7 @@ Host myserver
 - **UDP 角色**: `PeerRelay` 负责监听端口和客户端 association，`TargetRelay` 为每个 association 管理独立的目标 socket；本地与远程模式会交换两种角色所在的位置
 - **统计监控**: 1秒间隔采样，5秒间隔 SSH 探测，TX/RX 总量 + ↑↓ 速率指示
 - **TUI 架构**: 领域状态分组、类型化异步命令、过期结果 ID、viewport 隧道列表和需确认的结果弹窗
-- **SFTP 安全性**: 临时文件原子替换、按目标路径授权覆盖、禁止覆盖式重命名、不可变递归同步计划和基于 context 的取消
+- **SFTP 安全性**: 临时文件原子替换、按目标路径授权覆盖、禁止覆盖式重命名、会话内不可变同步计划和基于 context 的取消
 
 ## 开发
 
@@ -216,7 +216,9 @@ cmd/intun/
 
 internal/
   ├── config/              # SSH 配置解析 + GroupLabels
-  ├── platform/            # SSH 连接、主机密钥管理、Mock 测试
+  ├── session/             # 连接契约、认证请求、转发规格和错误类型
+  ├── platform/            # SSH 连接、主机密钥管理和 SFTP 驱动适配
+  ├── testutil/            # 测试专用的模拟连接与执行器
   ├── tunnel/              # 隧道生命周期管理（线程安全）
   ├── monitor/             # 统计监控（同步更新）
   ├── sftp/                # SFTP 读写、同步、预览、重命名
