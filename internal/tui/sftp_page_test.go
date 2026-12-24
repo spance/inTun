@@ -87,6 +87,82 @@ func TestLeavingMainCancelsOpeningAndClosesLateClient(t *testing.T) {
 	}
 }
 
+func TestSFTPOpenDismissRetryAndFailure(t *testing.T) {
+	m := newTestModelWithTunnel()
+	defer m.Close()
+	updated, open := m.Update(keyMsg("f"))
+	m = updated.(Model)
+	if open == nil || !m.files.operation.active || m.screen != ScreenMain {
+		t.Fatal("should remain on the list while SFTP is opening")
+	}
+	id := m.files.operation.id
+	updated, duplicate := m.Update(keyMsg("f"))
+	m = updated.(Model)
+	if duplicate != nil || !m.files.operation.active || m.files.operation.id != id {
+		t.Fatal("repeated f replaced the pending request")
+	}
+	m = updateModel(m, keyEsc())
+	late := open().(sftpOpenResultMsg)
+	if !errors.Is(late.err, context.Canceled) {
+		t.Fatalf("cancelled command tried to open the client: %v", late.err)
+	}
+	updated, retry := m.Update(keyMsg("f"))
+	m = updateModel(updated.(Model), late)
+	if m.err != nil || !m.files.operation.active || m.files.operation.id == id {
+		t.Fatal("late failure affected retry")
+	}
+	// The ordinary mock connection intentionally lacks an SFTP provider.
+	m = runCommandChain(t, m, retry)
+	if m.files.operation.active || m.screen != ScreenMain || m.err == nil || !strings.Contains(m.err.Error(), "does not support SFTP") {
+		t.Fatalf("failed to surface the current request error: %v", m.err)
+	}
+}
+
+func TestSFTPOpenWorkspaceAndReturnToParent(t *testing.T) {
+	m := newTestModelWithTunnel()
+	defer m.Close()
+	current, ok := m.list.frame().current()
+	if !ok {
+		t.Fatal("missing tunnel")
+	}
+	fs := newSyncRemote(t)
+	if err := fs.Mkdir("remote/sub", 0700); err != nil {
+		t.Fatal(err)
+	}
+	open := m.filePage().open(current, func(id int) (sftp.RemoteFS, error) {
+		if id != current.ID {
+			t.Fatal("opened a different tunnel")
+		}
+		return fs, nil
+	})
+	m = runCommandChain(t, m, open)
+	if m.screen != ScreenSFTP || m.files.client == nil || m.files.hostLabel != "user@example.com:22" || m.files.focus != local {
+		t.Fatalf("failed to open workspace: %v", m.err)
+	}
+	localDir := m.files.panels[local].dir
+	m = updateModel(m, keyTab())
+	m = updateModel(m, keyDown())
+	for _, want := range []string{"remote/sub", "remote"} {
+		updated, cmd := m.Update(keyEnter())
+		m = runCommandChain(t, updated.(Model), cmd)
+		if m.files.panels[remote].dir != want || m.files.panels[local].dir != localDir || m.files.panels[remote].cursor.index != 0 {
+			t.Fatalf("navigation to %q changed the wrong panel or cursor", want)
+		}
+	}
+	m = updateModel(m, keyTab())
+	m.files.panels[local].dir = filepath.Join(localDir, "child")
+	updated, cmd := m.Update(keyEnter())
+	m = runCommandChain(t, updated.(Model), cmd)
+	if m.files.panels[local].dir != localDir {
+		t.Fatal("local parent navigation did not use the platform path")
+	}
+	updated, cmd = m.Update(keyEsc())
+	m = runCommandChain(t, updated.(Model), cmd)
+	if m.screen != ScreenMain || m.files.client != nil || m.files.panels[local].files != nil {
+		t.Fatal("exiting did not release the workspace")
+	}
+}
+
 func TestLoadingSpinnerStopsWhenDrawerIsHidden(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()

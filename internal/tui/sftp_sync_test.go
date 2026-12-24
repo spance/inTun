@@ -16,6 +16,11 @@ type syncTestRemote struct{ *os.Root }
 
 func newSyncClient(t *testing.T) *sftp.Client {
 	t.Helper()
+	return sftp.NewClient(newSyncRemote(t))
+}
+
+func newSyncRemote(t *testing.T) syncTestRemote {
+	t.Helper()
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +29,7 @@ func newSyncClient(t *testing.T) *sftp.Client {
 	if err := root.Mkdir("remote", 0700); err != nil {
 		t.Fatal(err)
 	}
-	return sftp.NewClient(syncTestRemote{root})
+	return syncTestRemote{root}
 }
 
 func (r syncTestRemote) Getwd() (string, error)                  { return "remote", nil }
