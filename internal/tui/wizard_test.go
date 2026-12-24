@@ -208,3 +208,41 @@ func TestPickerLongLabelsStayInsideSelectionRows(t *testing.T) {
 		}
 	}
 }
+
+func TestWizardCompactScreensKeepInputAndShortcutsVisible(t *testing.T) {
+	for _, screen := range []Screen{ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort} {
+		m := newTestModel([]config.Host{{Name: "target"}})
+		m.screen = screen
+		m.resize(120, 32)
+		want := ""
+		switch screen {
+		case ScreenSelectHost:
+			m = updateModel(m, keyMsg("/"))
+			m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("filter", 15)})
+			want = "No matching hosts"
+		case ScreenInputHost:
+			m.applyWizard(m.create.picker.beginManual())
+			m = updateModel(m, tea.PasteMsg{Content: strings.Repeat("host", 30) + ":2222"})
+			m.err = fmt.Errorf("invalid destination")
+			want = ":2222"
+		case ScreenSelectType:
+			m = updateModel(m, keyDown())
+			want = "Local UDP"
+		case ScreenInputPort:
+			m.create.form.spec.LocalAddr = "127.0.0.1:3000"
+			m.create.form.step = 1
+			m = updateModel(m, keyEnter())
+			want = "Error: invalid"
+		}
+		for _, size := range [][2]int{{32, 8}, {40, 10}, {52, 12}, {90, 24}} {
+			m.resize(size[0], size[1])
+			view := m.View().Content
+			body := stripANSI(view)
+			lines := strings.Split(body, "\n")
+			if lipgloss.Width(view) > m.width || len(lines) != m.height || !strings.Contains(body, want) || !strings.Contains(lines[len(lines)-1], "Enter") {
+				t.Errorf("%s %dx%d:\n%s", m.screenName(), m.width, m.height, body)
+			}
+		}
+		_ = m.Close()
+	}
+}

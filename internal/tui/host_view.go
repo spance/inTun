@@ -18,7 +18,7 @@ func (m hostPicker) view(width, height int) string {
 		end := min(len(hosts), m.cursor.offset+visibleItems)
 		title = fmt.Sprintf("Select Host  %d-%d/%d", m.cursor.offset+1, end, len(hosts))
 	}
-	b.WriteString(sectionTitleStyle.Render(title))
+	b.WriteString(sectionTitleStyle.Render(truncate(title, width-2)))
 	b.WriteString("\n")
 	if m.filtering {
 		b.WriteString(m.filter.View())
@@ -29,7 +29,11 @@ func (m hostPicker) view(width, height int) string {
 		if len(m.hosts) == 0 {
 			empty = "No SSH config hosts. Press m to enter one manually."
 		}
-		b.WriteString(panelStyle(width-2, 5, false).Render(mutedStyle.Render(empty)))
+		if height < compactHeight {
+			b.WriteString(mutedStyle.Render(truncate(empty, width)))
+		} else {
+			b.WriteString(panelStyle(width-2, 5, false).Render(mutedStyle.Render(empty)))
+		}
 		b.WriteString("\n")
 		return b.String()
 	}
@@ -52,15 +56,18 @@ func (m hostPicker) view(width, height int) string {
 	return b.String()
 }
 
-func (m hostPicker) manualView(width int) string {
-	var b strings.Builder
-	b.WriteString(sectionTitleStyle.Render("Connect to SSH Host"))
-	b.WriteString("\n\n")
-	b.WriteString(panelStyle(max(1, width-2), 5, true).Render(
-		m.manual.View() + "\n\n" +
-			mutedStyle.Render("Examples: admin@example.com · admin@example.com:2222 · admin@[2001:db8::1]:22"),
-	))
-	return b.String()
+func (m hostPicker) manualView(width, height int) string {
+	title := sectionTitleStyle.Render("Connect to SSH Host")
+	input := m.manual.View()
+	if height < compactHeight {
+		return title + "\n" + input + "\n"
+	}
+	examples := "Examples: admin@example.com · admin@example.com:2222 · admin@[2001:db8::1]:22"
+	if lipgloss.Width(examples) > width-6 {
+		examples = "admin@example.com:2222"
+	}
+	body := input + "\n\n" + mutedStyle.Render(examples)
+	return title + "\n\n" + panelStyle(width-2, 5, true).Render(body) + "\n"
 }
 
 func renderHostTitle(name string, labels []string, width int) string {

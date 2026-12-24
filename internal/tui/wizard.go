@@ -39,9 +39,8 @@ func (w *tunnelWizard) begin() wizardResult {
 }
 
 func (w *tunnelWizard) resize(width, height int) {
-	inputWidth := max(12, min(56, width-8))
-	w.picker.filter.SetWidth(inputWidth)
-	w.picker.manual.SetWidth(inputWidth)
+	resizeInput(&w.picker.filter, width-8)
+	resizeInput(&w.picker.manual, width-12) // panel, SSH prompt and cursor
 	w.picker.cursor.fit(len(w.picker.matches), hostSelectVisibleItems(height))
 	w.form.cursor.fit(len(tunnelTypeItems()), selectListVisibleItems(height, typeListHeight))
 }
@@ -88,7 +87,7 @@ func (w *tunnelWizard) view(screen Screen, width, height int) string {
 	case ScreenSelectHost:
 		return w.picker.view(width, height)
 	case ScreenInputHost:
-		return w.picker.manualView(width)
+		return w.picker.manualView(width, height)
 	case ScreenSelectType:
 		return w.form.typeView(width, height)
 	case ScreenInputPort:

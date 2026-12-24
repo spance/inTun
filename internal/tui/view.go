@@ -9,6 +9,8 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+const compactHeight = 12
+
 func (m Model) View() tea.View {
 	view := tea.NewView(m.renderView())
 	view.AltScreen = true
@@ -52,13 +54,16 @@ func (m Model) renderView() string {
 	b.WriteString(renderTopBar(width, title, m.screenName(), m.version))
 	b.WriteString("\n")
 
-	if m.screen != ScreenSFTP {
+	if m.screen != ScreenSFTP && height >= compactHeight {
 		b.WriteString("\n")
 	}
 
 	if m.err != nil {
 		b.WriteString(errorStyle.Render("Error: " + truncate(m.err.Error(), width-7)))
-		b.WriteString("\n\n")
+		b.WriteByte('\n')
+		if height >= compactHeight {
+			b.WriteByte('\n')
+		}
 	}
 
 	switch m.screen {

@@ -25,6 +25,18 @@ func newTextInput(placeholder string) textinput.Model {
 	return input
 }
 
+func resizeInput(input *textinput.Model, width int) {
+	width = max(1, min(56, width))
+	if input.Width() == width {
+		return
+	}
+	// Bubbles updates its visible text range on cursor moves, not SetWidth.
+	pos := input.Position()
+	input.SetWidth(width)
+	input.CursorEnd()
+	input.SetCursor(pos)
+}
+
 func newHelp() help.Model {
 	helpModel := help.New()
 	helpModel.ShortSeparator = " · "
