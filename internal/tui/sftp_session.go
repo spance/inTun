@@ -100,6 +100,9 @@ func (p filePage) opened(msg sftpOpenResultMsg) (bool, tea.Cmd) {
 }
 
 func (p filePage) cancelOpen() {
+	if !p.operation.active || p.client != nil {
+		return
+	}
 	p.operation.stop()
 	p.statusMsg, p.statusTicks = "", 0
 }

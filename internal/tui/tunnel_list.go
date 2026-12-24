@@ -5,9 +5,30 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/tunnel"
 )
+
+type tunnelControls interface {
+	List() []tunnel.Snapshot
+	Stop(int) error
+	Restart(int) error
+	Delete(int) error
+}
+
+type tunnelList struct {
+	controls tunnelControls
+	selected int
+	history  map[int][]int64
+	viewport viewport.Model
+}
+
+func newTunnelList(controls tunnelControls) tunnelList {
+	v := viewport.New()
+	v.FillHeight = false
+	return tunnelList{controls: controls, viewport: v}
+}
 
 // A frame keeps the summary, selected row and shortcuts on the same snapshot.
 type tunnelFrame struct {
@@ -15,8 +36,8 @@ type tunnelFrame struct {
 	selected int
 }
 
-func (m Model) tunnelFrame() tunnelFrame {
-	return tunnelFrame{items: m.manager.List(), selected: m.selectedIndex}
+func (l *tunnelList) frame() tunnelFrame {
+	return tunnelFrame{items: l.controls.List(), selected: l.selected}
 }
 
 func (f tunnelFrame) current() (tunnel.Snapshot, bool) {
@@ -36,11 +57,10 @@ func (f tunnelFrame) liveCount() int {
 	return n
 }
 
-func (m Model) renderMainScreen(frame tunnelFrame, height int) string {
+func (l *tunnelList) view(frame tunnelFrame, width, height int) string {
 	if height <= 0 {
 		return ""
 	}
-	width := renderWidth(m.width)
 	if len(frame.items) == 0 {
 		empty := panelStyle(width, 5, false).Render(lipgloss.Place(0, 3, lipgloss.Center, lipgloss.Center, mutedStyle.Render("No tunnels active. Press 'c' to create one.")))
 		return lipgloss.NewStyle().MaxHeight(height).Render(empty) + "\n"
@@ -49,7 +69,7 @@ func (m Model) renderMainScreen(frame tunnelFrame, height int) string {
 		width -= 2
 	}
 	selected := max(0, min(frame.selected, len(frame.items)-1))
-	focused := m.renderTunnelRow(frame.items[selected], width, true)
+	focused := l.renderRow(frame.items[selected], width, true)
 	summary := frame.summary(width)
 	if rows := lipgloss.Height(summary); height-rows >= lipgloss.Height(focused) {
 		summary += "\n"
@@ -62,9 +82,9 @@ func (m Model) renderMainScreen(frame tunnelFrame, height int) string {
 		if i == selected {
 			return focused
 		}
-		return m.renderTunnelRow(frame.items[i], width, false)
+		return l.renderRow(frame.items[i], width, false)
 	})
-	viewport := m.tunnelViewport
+	viewport := l.viewport
 	viewport.SetWidth(width)
 	viewport.SetHeight(min(height, lipgloss.Height(rows)))
 	viewport.SetContent(rows)

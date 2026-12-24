@@ -3,18 +3,18 @@ package tui
 import (
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
 
 func (p filePage) key(msg tea.KeyMsg) (exit bool, cmd tea.Cmd) {
-	keys := defaultSFTPKeyMap
 	defer p.fitPanels()
 	if plan := p.pending; plan != nil {
 		switch {
-		case matchKey(msg, keys.Confirm):
+		case key.Matches(msg, fileKeys.Confirm):
 			p.pending = nil
 			return false, p.executeSync(plan.Confirmed())
-		case matchKey(msg, keys.Cancel):
+		case key.Matches(msg, fileKeys.Cancel):
 			p.pending = nil
 		}
 		return false, nil
@@ -23,12 +23,12 @@ func (p filePage) key(msg tea.KeyMsg) (exit bool, cmd tea.Cmd) {
 	case renameDrawer:
 		return false, p.renameKey(msg)
 	case previewDrawer:
-		if matchKey(msg, keys.Close) {
+		if key.Matches(msg, fileKeys.ClosePreview) {
 			p.drawer = fileDrawer{}
 		}
 		return false, nil
 	}
-	if matchKey(msg, keys.Close) {
+	if key.Matches(msg, fileKeys.Close) {
 		p.statusMsg, p.statusTicks = "", 0
 		return true, closeFileClient(p.detach())
 	}
@@ -40,45 +40,44 @@ func (p filePage) key(msg tea.KeyMsg) (exit bool, cmd tea.Cmd) {
 }
 
 func (p filePage) browseKey(msg tea.KeyMsg) tea.Cmd {
-	keys := defaultSFTPKeyMap
 	switch {
-	case matchKey(msg, keys.Switch):
+	case key.Matches(msg, fileKeys.Switch):
 		if p.focus == local {
 			p.focus = remote
 		} else {
 			p.focus = local
 		}
-	case matchKey(msg, keys.Up), matchKey(msg, keys.Down), matchKey(msg, keys.PageUp), matchKey(msg, keys.PageDown):
+	case key.Matches(msg, fileKeys.Navigate):
 		panel := p.activePanel()
 		panel.cursor.navigate(msg.String(), len(panel.files)+1, p.layout().listRows)
-	case matchKey(msg, keys.Open):
+	case key.Matches(msg, fileKeys.Open):
 		return p.enterDir()
-	case matchKey(msg, keys.Sync), matchKey(msg, keys.SyncDir), matchKey(msg, keys.Preview), matchKey(msg, keys.Rename):
+	case key.Matches(msg, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Preview, fileKeys.Rename):
 		if p.transfer.active {
 			p.setStatusMsg("Wait for transfer to complete")
 			return nil
 		}
-		if matchKey(msg, keys.Preview) {
+		if key.Matches(msg, fileKeys.Preview) {
 			return p.previewFile()
 		}
-		if matchKey(msg, keys.Rename) {
+		if key.Matches(msg, fileKeys.Rename) {
 			if entry, ok := p.selectedEntry(); ok {
 				p.drawer = fileDrawer{kind: renameDrawer, text: entry.Name}
 			}
 			return nil
 		}
-		return p.startSync(matchKey(msg, keys.SyncDir))
+		return p.startSync(key.Matches(msg, fileKeys.SyncDir))
 	}
 	return nil
 }
 
 func (p filePage) renameKey(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "enter":
+	switch {
+	case key.Matches(msg, fileKeys.Confirm):
 		return p.confirmRename()
-	case "esc":
+	case key.Matches(msg, fileKeys.Cancel):
 		p.drawer = fileDrawer{}
-	case "backspace":
+	case msg.String() == "backspace":
 		_, size := utf8.DecodeLastRuneInString(p.drawer.text)
 		p.drawer.text = p.drawer.text[:len(p.drawer.text)-size]
 	default:

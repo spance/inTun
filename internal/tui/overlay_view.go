@@ -63,7 +63,7 @@ func (a authModel) view(width int) ModalView {
 }
 
 func (m Model) renderQuitConfirmModal(width int) ModalView {
-	liveCount := m.tunnelFrame().liveCount()
+	liveCount := m.list.frame().liveCount()
 	return renderModalSpec(width, ModalSpec{
 		Title:    "Confirm Exit",
 		Severity: ModalWarning,

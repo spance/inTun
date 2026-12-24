@@ -98,7 +98,7 @@ func TestConnectingTunnelCanBeStopped(t *testing.T) {
 		RemoteAddr: "80",
 	}, conn)
 
-	shortcuts := stripANSI(m.renderShortcuts(m.tunnelFrame()))
+	shortcuts := stripANSI(m.renderShortcuts(m.list.frame()))
 	if !strings.Contains(shortcuts, "Connecting") || !strings.Contains(shortcuts, "Stop") {
 		t.Fatalf("connecting shortcuts should expose cancellation: %q", shortcuts)
 	}
@@ -697,7 +697,7 @@ func TestViewSelectedTunnel(t *testing.T) {
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	m.manager.Create("second-tunnel", cfg, session.Local, "9090", "90")
 
-	m.selectedIndex = 1
+	m.list.selected = 1
 	output := m.View().Content
 	clean := stripANSI(output)
 
@@ -900,7 +900,7 @@ func TestRenderShortcutsDoesNotLeaveTrailingSeparator(t *testing.T) {
 	m.width = 120
 	m.screen = ScreenSFTP
 
-	clean := strings.TrimSpace(stripANSI(m.renderShortcuts(m.tunnelFrame())))
+	clean := strings.TrimSpace(stripANSI(m.renderShortcuts(m.list.frame())))
 	if strings.HasSuffix(clean, "·") {
 		t.Fatalf("shortcut bar should not leave a trailing separator: %q", clean)
 	}
@@ -910,7 +910,7 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.width = 120
 
-	running := stripANSI(m.renderShortcuts(m.tunnelFrame()))
+	running := stripANSI(m.renderShortcuts(m.list.frame()))
 	if !strings.Contains(running, "SFTP") || !strings.Contains(running, "Stop") {
 		t.Fatalf("running tunnel shortcuts should prioritize SFTP and Stop: %q", running)
 	}
@@ -920,7 +920,7 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 	m = newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP, LocalAddr: "8080", RemoteAddr: "80",
 	}, errorConn)
-	errored := stripANSI(m.renderShortcuts(m.tunnelFrame()))
+	errored := stripANSI(m.renderShortcuts(m.list.frame()))
 	if !strings.Contains(errored, "Reconnect") {
 		t.Fatalf("error tunnel shortcuts should prioritize reconnect: %q", errored)
 	}
@@ -931,7 +931,7 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 	if err := m.manager.Stop(m.manager.List()[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	stopped := stripANSI(m.renderShortcuts(m.tunnelFrame()))
+	stopped := stripANSI(m.renderShortcuts(m.list.frame()))
 	if !strings.Contains(stopped, "Start") {
 		t.Fatalf("stopped tunnel shortcuts should show Start: %q", stopped)
 	}
@@ -1064,7 +1064,7 @@ func TestRenderTunnelSummaryFitsWidth(t *testing.T) {
 	}, conn)
 	m.manager.Sample(time.Now())
 
-	clean := stripANSI(m.tunnelFrame().summary(80))
+	clean := stripANSI(m.list.frame().summary(80))
 	for _, line := range strings.Split(clean, "\n") {
 		if got := lipgloss.Width(line); got > 80 {
 			t.Fatalf("summary line width = %d, want <= 80: %q", got, line)

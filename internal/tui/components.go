@@ -3,7 +3,6 @@ package tui
 import (
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/textinput"
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -26,7 +25,7 @@ func newTextInput(placeholder string) textinput.Model {
 	return input
 }
 
-func newComponentState() componentState {
+func newHelp() help.Model {
 	helpModel := help.New()
 	helpModel.ShortSeparator = " · "
 	helpModel.Styles.ShortKey = lipgloss.NewStyle().
@@ -39,22 +38,5 @@ func newComponentState() componentState {
 		PaddingRight(1)
 	helpModel.Styles.ShortSeparator = lipgloss.NewStyle().Foreground(colorMuted)
 	helpModel.Styles.Ellipsis = lipgloss.NewStyle().Foreground(colorMuted)
-
-	tunnelViewport := viewport.New(
-		viewport.WithWidth(defaultWidth),
-		viewport.WithHeight(defaultHeight-10),
-	)
-	tunnelViewport.FillHeight = false
-	tunnelViewport.MouseWheelEnabled = true
-	return componentState{
-		tunnelViewport: tunnelViewport,
-		help:           helpModel,
-	}
-}
-
-func (m *Model) resizeComponents(width, height int) {
-	m.create.resize(width, height)
-	m.help.SetWidth(max(1, width-2))
-	m.tunnelViewport.SetWidth(max(1, width-2))
-	m.tunnelViewport.SetHeight(max(4, height-10))
+	return helpModel
 }

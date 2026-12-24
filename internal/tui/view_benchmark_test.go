@@ -18,9 +18,9 @@ func BenchmarkTunnelView(b *testing.B) {
 				if _, err := m.manager.Create("example", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22"); err != nil {
 					b.Fatal(err)
 				}
-				m.selectedIndex = i
+				m.list.selected = i
 			}
-			m.sampleTunnelTraffic()
+			m.list.sample()
 			b.ReportAllocs()
 			for b.Loop() {
 				_ = m.View().Content

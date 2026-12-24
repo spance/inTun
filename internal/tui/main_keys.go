@@ -8,77 +8,100 @@ import (
 
 func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
-	if m.files.operation.active {
-		switch key {
-		case "esc", "c", "s", "d", "r", "y", "up", "down", "j", "k":
-			m.filePage().cancelOpen()
-		}
-	}
 	switch key {
-	case "c":
-		cmd := m.applyWizard(m.create.begin())
-		return m, cmd
-	case "up", "k":
-		m.selectedIndex = max(0, m.selectedIndex-1)
-	case "down", "j":
-		if m.selectedIndex < len(m.tunnelFrame().items)-1 {
-			m.selectedIndex++
-		}
 	case "e", "q", "ctrl+c":
 		return m.requestQuit()
-	case "y", "r", "s", "d", "f":
-		current, ok := m.tunnelFrame().current()
-		if !ok {
-			if key != "y" {
-				m.setStatusMsg("No tunnel selected")
-			}
-			return m, nil
-		}
-		return m.applyTunnelAction(key, current)
+	case "c":
+		m.filePage().cancelOpen()
+		cmd := m.applyWizard(m.create.begin())
+		return m, cmd
+	case "esc":
+		m.filePage().cancelOpen()
+		return m, nil
 	}
-	return m, nil
-}
-
-func (m Model) applyTunnelAction(key string, current tunnel.Snapshot) (tea.Model, tea.Cmd) {
-	var err error
-	switch key {
-	case "y":
-		if current.Status == tunnel.StatusError && current.Failure != nil && current.Failure.Code == session.FailureHostKeyNotCached {
-			err = m.manager.Restart(current.ID)
-		}
-	case "r":
-		err = m.manager.Restart(current.ID)
-	case "s":
-		switch current.Status {
-		case tunnel.StatusConnecting, tunnel.StatusRunning:
-			err = m.manager.Stop(current.ID)
-		case tunnel.StatusStopped:
-			err = m.manager.Restart(current.ID)
-		case tunnel.StatusError:
-			m.setStatusMsg("Use [r] to reconnect")
-		}
-	case "d":
-		err = m.manager.Delete(current.ID)
-		if err == nil {
-			m.selectedIndex = max(0, m.selectedIndex-1)
-		}
-	case "f":
-		if current.Status == tunnel.StatusRunning {
-			cmd := m.filePage().open(current, m.manager.GetSFTPClient)
-			return m, cmd
-		}
-		m.setStatusMsg("Tunnel must be running to use SFTP")
+	result := m.list.key(key)
+	if result.open != nil {
+		cmd := m.filePage().open(*result.open, m.manager.GetSFTPClient)
+		return m, cmd
 	}
-	if err != nil {
-		m.setStatusMsg(err.Error())
+	if result.handled {
+		m.filePage().cancelOpen()
+	}
+	if result.notice != "" {
+		m.setStatusMsg(result.notice)
 	}
 	return m, nil
 }
 
 func (m Model) requestQuit() (tea.Model, tea.Cmd) {
-	if m.tunnelFrame().liveCount() == 0 {
+	if m.screen == ScreenMain {
+		m.filePage().cancelOpen()
+	}
+	if m.list.frame().liveCount() == 0 {
 		return m, tea.Quit
 	}
 	m.confirmQuit = true
 	return m, nil
+}
+
+type listResult struct {
+	handled bool
+	open    *tunnel.Snapshot
+	notice  string
+}
+
+func (l *tunnelList) key(key string) listResult {
+	result := listResult{handled: true}
+	switch key {
+	case "up", "k":
+		l.selected = max(0, l.selected-1)
+		return result
+	case "down", "j":
+		l.selected = min(l.selected+1, max(0, len(l.controls.List())-1))
+		return result
+	case "y", "r", "s", "d", "f":
+	default:
+		return listResult{}
+	}
+
+	current, ok := l.frame().current()
+	if !ok {
+		if key != "y" {
+			result.notice = "No tunnel selected"
+		}
+		return result
+	}
+	var err error
+	switch key {
+	case "y":
+		if current.Status == tunnel.StatusError && current.Failure != nil && current.Failure.Code == session.FailureHostKeyNotCached {
+			err = l.controls.Restart(current.ID)
+		}
+	case "r":
+		err = l.controls.Restart(current.ID)
+	case "s":
+		switch current.Status {
+		case tunnel.StatusConnecting, tunnel.StatusRunning:
+			err = l.controls.Stop(current.ID)
+		case tunnel.StatusStopped:
+			err = l.controls.Restart(current.ID)
+		case tunnel.StatusError:
+			result.notice = "Use [r] to reconnect"
+		}
+	case "d":
+		if err = l.controls.Delete(current.ID); err == nil {
+			l.selected = max(0, l.selected-1)
+			delete(l.history, current.ID)
+		}
+	case "f":
+		if current.Status == tunnel.StatusRunning {
+			result.open = &current
+		} else {
+			result.notice = "Tunnel must be running to use SFTP"
+		}
+	}
+	if err != nil {
+		result.notice = err.Error()
+	}
+	return result
 }

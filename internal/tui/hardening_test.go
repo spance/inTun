@@ -172,7 +172,7 @@ func TestTunnelViewportKeepsLargeSelectionVisible(t *testing.T) {
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	for index := range 30 {
 		m.manager.Create("tunnel", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22")
-		m.selectedIndex = index
+		m.list.selected = index
 	}
 	rendered := stripANSI(m.View().Content)
 	if !strings.Contains(rendered, "#30") {

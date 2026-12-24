@@ -496,21 +496,21 @@ func TestModelNavigateTunnels(t *testing.T) {
 	m.manager.Create("tunnel2", cfg, session.Local, "9090", "90")
 	m.manager.Create("tunnel3", cfg, session.Local, "7070", "70")
 
-	m.selectedIndex = 1
+	m.list.selected = 1
 
 	m = updateModel(m, keyUp())
-	if m.selectedIndex != 0 {
-		t.Errorf("after up, selectedIndex = %d, want 0", m.selectedIndex)
+	if m.list.selected != 0 {
+		t.Errorf("after up, selectedIndex = %d, want 0", m.list.selected)
 	}
 
 	m = updateModel(m, keyDown())
-	if m.selectedIndex != 1 {
-		t.Errorf("after down, selectedIndex = %d, want 1", m.selectedIndex)
+	if m.list.selected != 1 {
+		t.Errorf("after down, selectedIndex = %d, want 1", m.list.selected)
 	}
 
 	m = updateModel(m, keyDown())
-	if m.selectedIndex != 2 {
-		t.Errorf("after down again, selectedIndex = %d, want 2", m.selectedIndex)
+	if m.list.selected != 2 {
+		t.Errorf("after down again, selectedIndex = %d, want 2", m.list.selected)
 	}
 }
 
@@ -522,7 +522,7 @@ func TestModelStopStartTunnel(t *testing.T) {
 
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	tun, _ := m.manager.Create("test-tunnel", cfg, session.Local, "8080", "80")
-	m.selectedIndex = 0
+	m.list.selected = 0
 
 	m = updateModel(m, keyMsg("s"))
 	if tun.Snapshot().Status != tunnel.StatusStopped {
@@ -545,7 +545,7 @@ func TestModelDeleteTunnel(t *testing.T) {
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	m.manager.Create("t1", cfg, session.Local, "8080", "80")
 	m.manager.Create("t2", cfg, session.Local, "9090", "90")
-	m.selectedIndex = 1
+	m.list.selected = 1
 
 	m = updateModel(m, keyMsg("d"))
 
@@ -1329,7 +1329,7 @@ func TestSampleTunnelTrafficCapsHistoryAndDropsStaleIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.trafficHist = map[int][]int64{999: []int64{1, 2, 3}}
+	m.list.history = map[int][]int64{999: []int64{1, 2, 3}}
 
 	var total int64
 	start := time.Now()
@@ -1337,13 +1337,13 @@ func TestSampleTunnelTrafficCapsHistoryAndDropsStaleIDs(t *testing.T) {
 		total += i
 		conn.SetStats(total, total)
 		m.manager.Sample(start.Add(time.Duration(i) * time.Second))
-		m.sampleTunnelTraffic()
+		m.list.sample()
 	}
 
-	if _, ok := m.trafficHist[999]; ok {
+	if _, ok := m.list.history[999]; ok {
 		t.Fatal("traffic history should drop stale tunnel IDs")
 	}
-	history := m.trafficHist[tun.ID()]
+	history := m.list.history[tun.ID()]
 	if len(history) != 120 {
 		t.Fatalf("history length = %d, want 120", len(history))
 	}

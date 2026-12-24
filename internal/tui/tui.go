@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
@@ -32,13 +33,13 @@ const (
 type Model struct {
 	manager *tunnel.Manager
 	appState
-	create tunnelWizard
-	tunnelListState
-	noticeState
-	auth  authModel
-	files fileBrowser
 	runtimeState
-	componentState
+	noticeState
+	auth   authModel
+	list   tunnelList
+	create tunnelWizard
+	files  fileBrowser
+	help   help.Model
 }
 
 func (m *noticeState) setStatusMsg(msg string) {
@@ -71,16 +72,14 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan sessi
 			version: version,
 		},
 		create: newTunnelWizard(hosts, manager.RecentForwards),
-		tunnelListState: tunnelListState{
-			trafficHist: make(map[int][]int64),
-		},
-		auth: authModel{inbox: prompts},
+		list:   newTunnelList(manager),
+		auth:   authModel{inbox: prompts},
 		runtimeState: runtimeState{
 			cancelCtx:  cancelCtx,
 			cancelFunc: cancelFunc,
 		},
-		files:          newFileBrowser(),
-		componentState: newComponentState(),
+		files: newFileBrowser(),
+		help:  newHelp(),
 	}
 }
 

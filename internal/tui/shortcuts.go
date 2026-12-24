@@ -6,124 +6,73 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-type shortcutCommand struct {
-	key   string
-	label string
-}
-
-func (m Model) renderShortcuts(frame tunnelFrame) string {
+func (m *Model) renderShortcuts(frame tunnelFrame) string {
 	width := renderWidth(m.width)
-
-	var items []shortcutCommand
+	var items []key.Binding
 	switch m.screen {
 	case ScreenMain:
-		items = frame.mainShortcutCommands()
-	case ScreenSelectHost:
-		items = []shortcutCommand{
-			{"↑↓", "Navigate"},
-			{"Enter", "Select"},
-			{"/", "Filter"},
-			{"m", "Manual"},
-			{"Esc", "Back"},
-		}
-	case ScreenInputHost:
-		items = []shortcutCommand{
-			{"Enter", "Continue"},
-			{"Esc", "Back"},
-		}
-	case ScreenSelectType:
-		items = []shortcutCommand{
-			{"↑↓", "Navigate"},
-			{"Enter", "Select"},
-			{"Esc", "Back"},
-		}
-	case ScreenInputPort:
-		items = []shortcutCommand{
-			{"Enter", "Confirm"},
-			{"Ctrl+U", "Clear"},
-			{"Esc", "Back"},
-		}
+		items = frame.shortcuts()
 	case ScreenSFTP:
-		if m.files.drawer.kind == renameDrawer {
-			items = []shortcutCommand{{"Enter", "Confirm"}, {"Esc", "Cancel"}}
-		} else if m.files.drawer.kind == previewDrawer {
-			items = []shortcutCommand{
-				{"Esc", "Close Preview"},
-			}
-		} else if m.files.transfer.active {
-			items = []shortcutCommand{
-				{"Tab", "Switch"},
-				{"↑↓", "Navigate"},
-				{"●", "Transferring"},
-				{"q", "Close"},
-			}
-		} else {
-			items = []shortcutCommand{
-				{"Enter", "Open"},
-				{"Tab", "Switch"},
-				{"↑↓", "Navigate"},
-				{"s", "Sync"},
-				{"r", "Sync Dir"},
-				{"n", "Rename"},
-				{"v", "Preview"},
-				{"q", "Close"},
-			}
-		}
-	}
-
-	bindings := make([]key.Binding, 0, len(items))
-	for _, item := range items {
-		bindings = append(bindings, key.NewBinding(
-			key.WithKeys(item.key),
-			key.WithHelp(item.key, item.label),
-		))
+		items = m.files.shortcuts()
+	default:
+		items = m.create.shortcuts(m.screen)
 	}
 	helpModel := m.help
 	helpModel.SetWidth(max(1, width-2))
-	body := helpModel.ShortHelpView(bindings)
-	body = truncateANSI(body, width-2)
+	body := truncateANSI(helpModel.ShortHelpView(items), width-2)
 	return commandBarStyle.Width(width).Render(lipgloss.PlaceHorizontal(width-2, lipgloss.Center, body))
 }
 
-func (f tunnelFrame) mainShortcutCommands() []shortcutCommand {
-	items := []shortcutCommand{{"↑↓", "Navigate"}}
-	current, ok := f.current()
-	if !ok {
-		return append(items,
-			shortcutCommand{"c", "Create"},
-			shortcutCommand{"q", "Quit"},
-		)
-	}
-
-	switch current.Status {
-	case tunnel.StatusRunning:
-		items = append(items,
-			shortcutCommand{"f", "SFTP"},
-			shortcutCommand{"s", "Stop"},
-			shortcutCommand{"r", "Reconnect"},
-			shortcutCommand{"d", "Delete"},
-		)
-	case tunnel.StatusStopped:
-		items = append(items,
-			shortcutCommand{"s", "Start"},
-			shortcutCommand{"d", "Delete"},
-		)
-	case tunnel.StatusError:
-		items = append(items,
-			shortcutCommand{"r", "Reconnect"},
-			shortcutCommand{"d", "Delete"},
-		)
-	case tunnel.StatusConnecting:
-		items = append(items,
-			shortcutCommand{"●", "Connecting"},
-			shortcutCommand{"s", "Stop"},
-			shortcutCommand{"d", "Delete"},
-		)
+func (w *tunnelWizard) shortcuts(screen Screen) []key.Binding {
+	back := binding("Esc", "Back", "esc")
+	navigate := binding("↑↓", "Navigate", "up", "down")
+	choose := binding("Enter", "Select", "enter")
+	switch screen {
+	case ScreenSelectHost:
+		if w.picker.filtering {
+			return []key.Binding{navigate, choose, binding("Esc", "Clear", "esc")}
+		}
+		return []key.Binding{navigate, choose, binding("/", "Filter"), binding("m", "Manual"), back}
+	case ScreenInputHost:
+		return []key.Binding{binding("Enter", "Continue", "enter"), back}
+	case ScreenSelectType:
+		return []key.Binding{navigate, choose, back}
+	case ScreenInputPort:
+		return []key.Binding{binding("Enter", "Confirm", "enter"), binding("Ctrl+U", "Clear", "ctrl+u"), back}
 	default:
-		items = append(items, shortcutCommand{"d", "Delete"})
+		return nil
 	}
-	return append(items,
-		shortcutCommand{"c", "Create"},
-		shortcutCommand{"q", "Quit"},
-	)
+}
+
+func (b *fileBrowser) shortcuts() []key.Binding {
+	switch {
+	case b.drawer.kind == renameDrawer:
+		return []key.Binding{fileKeys.Confirm, fileKeys.Cancel}
+	case b.drawer.kind == previewDrawer:
+		return []key.Binding{fileKeys.ClosePreview}
+	case b.operation.active:
+		return []key.Binding{fileKeys.Close}
+	case b.transfer.active:
+		return []key.Binding{fileKeys.Switch, fileKeys.Navigate, binding("●", "Transferring"), fileKeys.Close}
+	default:
+		return []key.Binding{fileKeys.Open, fileKeys.Switch, fileKeys.Navigate, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Rename, fileKeys.Preview, fileKeys.Close}
+	}
+}
+
+func (f tunnelFrame) shortcuts() []key.Binding {
+	items := []key.Binding{binding("↑↓", "Navigate", "up", "down", "k", "j")}
+	if current, ok := f.current(); ok {
+		switch current.Status {
+		case tunnel.StatusRunning:
+			items = append(items, binding("f", "SFTP"), binding("s", "Stop"), binding("r", "Reconnect"))
+		case tunnel.StatusStopped:
+			items = append(items, binding("s", "Start"))
+		case tunnel.StatusError:
+			items = append(items, binding("r", "Reconnect"))
+		case tunnel.StatusConnecting:
+			items = append(items, binding("●", "Connecting"), binding("s", "Stop"))
+		}
+		items = append(items, binding("d", "Delete"))
+	}
+	return append(items, binding("c", "Create"), binding("q", "Quit", "e", "q", "ctrl+c"))
 }

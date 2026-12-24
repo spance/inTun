@@ -9,25 +9,34 @@ import (
 
 const trafficSamples = 120
 
-func (m *Model) sampleTunnelTraffic() {
-	if m.trafficHist == nil {
-		m.trafficHist = make(map[int][]int64)
+func (l *tunnelList) sample() {
+	items := l.controls.List()
+	if l.history == nil {
+		l.history = make(map[int][]int64, len(items))
 	}
-	items := m.manager.List()
-	seen := make(map[int]struct{}, len(items))
 	for _, t := range items {
-		seen[t.ID] = struct{}{}
 		sample := t.UploadSpeed + t.DownloadSpeed
-		history := m.trafficHist[t.ID]
+		history := l.history[t.ID]
+		if history == nil {
+			history = make([]int64, 0, trafficSamples)
+		}
 		if len(history) == trafficSamples {
 			copy(history, history[1:])
 			history = history[:trafficSamples-1]
 		}
-		m.trafficHist[t.ID] = append(history, sample)
+		l.history[t.ID] = append(history, sample)
 	}
-	for id := range m.trafficHist {
+	// Every active ID now has a history. Only build the lookup on removal.
+	if len(l.history) == len(items) {
+		return
+	}
+	seen := make(map[int]struct{}, len(items))
+	for _, t := range items {
+		seen[t.ID] = struct{}{}
+	}
+	for id := range l.history {
 		if _, ok := seen[id]; !ok {
-			delete(m.trafficHist, id)
+			delete(l.history, id)
 		}
 	}
 }

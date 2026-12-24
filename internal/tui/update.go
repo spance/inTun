@@ -42,7 +42,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.filePage().spin(msg, m.filePageVisible())
 		return m, cmd
 	case tickMsg:
-		m.sampleTunnelTraffic()
+		m.list.sample()
 		if !m.statusConfirm && m.statusTicks > 0 {
 			m.statusTicks--
 			if m.statusTicks == 0 {
@@ -86,7 +86,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
-	m.resizeComponents(width, height)
+	m.create.resize(width, height)
 	if m.screen == ScreenSFTP {
 		m.filePage().fitPanels()
 	}

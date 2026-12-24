@@ -25,8 +25,7 @@ func TestVisibleTunnelRowsBoundedByTerminalHeight(t *testing.T) {
 }
 
 func TestTunnelListKeepsVariableHeightSelectionInView(t *testing.T) {
-	m := newTestModel(nil)
-	defer m.Close()
+	list := newTunnelList(nil)
 	frame := tunnelFrame{items: make([]tunnel.Snapshot, 100)}
 	for i := range frame.items {
 		item := tunnel.Snapshot{ID: i + 1, Name: fmt.Sprintf("node-%03d", i), Status: tunnel.StatusRunning}
@@ -38,11 +37,10 @@ func TestTunnelListKeepsVariableHeightSelectionInView(t *testing.T) {
 		frame.items[i] = item
 	}
 	for _, width := range []int{40, 120} {
-		m.width = width
 		for _, height := range []int{5, 8, 11, 18, 27} {
 			for _, selected := range []int{0, 1, 50, 51, 98, 99} {
 				frame.selected = selected
-				content := strings.TrimSuffix(m.renderMainScreen(frame, height), "\n")
+				content := strings.TrimSuffix(list.view(frame, width, height), "\n")
 				clean := stripANSI(content)
 				if !strings.Contains(clean, frame.items[selected].Name) || lipgloss.Height(content) > height || lipgloss.Width(content) > width {
 					t.Fatalf("selection %d in %dx%d:\n%s", selected, width, height, clean)
@@ -58,38 +56,14 @@ func TestTunnelListKeepsVariableHeightSelectionInView(t *testing.T) {
 func TestTunnelShortcutsUseFrameEvenWhenStatusChanges(t *testing.T) {
 	m := newTestModelWithTunnel()
 	defer m.Close()
-	frame := m.tunnelFrame()
+	frame := m.list.frame()
 	if err := m.manager.Stop(frame.items[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	before := stripANSI(m.renderShortcuts(frame))
-	after := stripANSI(m.renderShortcuts(m.tunnelFrame()))
+	after := stripANSI(m.renderShortcuts(m.list.frame()))
 	if !strings.Contains(before, "Stop") || !strings.Contains(after, "Start") {
 		t.Fatalf("before=%q after=%q", before, after)
-	}
-}
-
-func TestLoadingSpinnerStopsWhenDrawerIsHidden(t *testing.T) {
-	m := newTestModel(nil)
-	defer m.Close()
-	if cmd := m.filePage().tick(m.filePageVisible()); cmd != nil {
-		t.Fatal("idle spinner scheduled")
-	}
-	m.screen = ScreenSFTP
-	m.files.operation.active = true
-	start := m.filePage().tick(m.filePageVisible())
-	if start == nil || m.filePage().tick(m.filePageVisible()) != nil {
-		t.Fatal("spinner was not scheduled exactly once")
-	}
-	updated, next := m.Update(start())
-	if next == nil {
-		t.Fatal("loading spinner did not animate")
-	}
-	m = updated.(Model)
-	m.files.operation.active = false
-	updated, next = m.Update(m.files.spinner.Tick())
-	if next != nil || updated.(Model).files.spinning {
-		t.Fatal("hidden spinner kept scheduling frames")
 	}
 }
 
@@ -100,5 +74,61 @@ func TestTrafficFlowUsesOnlyVisibleHistory(t *testing.T) {
 	got := stripANSI(renderTrafficFlow(history, 20))
 	if want := strings.Repeat("·", 17) + "▄▆█"; got != want {
 		t.Fatalf("flow=%q, want %q", got, want)
+	}
+}
+
+type listControlsStub struct {
+	items  []tunnel.Snapshot
+	action string
+	id     int
+	err    error
+}
+
+func (s *listControlsStub) List() []tunnel.Snapshot { return s.items }
+func (s *listControlsStub) Stop(id int) error       { s.action, s.id = "stop", id; return s.err }
+func (s *listControlsStub) Delete(id int) error     { s.action, s.id = "delete", id; return s.err }
+func (s *listControlsStub) Restart(id int) error    { s.action, s.id = "restart", id; return s.err }
+
+func TestTunnelListActionsTargetSnapshotID(t *testing.T) {
+	for _, tc := range []struct {
+		status      tunnel.Status
+		key, action string
+	}{
+		{tunnel.StatusConnecting, "s", "stop"},
+		{tunnel.StatusRunning, "s", "stop"},
+		{tunnel.StatusStopped, "s", "restart"},
+		{tunnel.StatusError, "r", "restart"},
+		{tunnel.StatusError, "y", "restart"},
+		{tunnel.StatusStopped, "d", "delete"},
+	} {
+		target := tunnel.Snapshot{ID: 93, Status: tc.status}
+		if tc.key == "y" {
+			target.Failure = &session.Failure{Code: session.FailureHostKeyNotCached}
+		}
+		controls := &listControlsStub{items: []tunnel.Snapshot{{ID: 7}, target}}
+		list := newTunnelList(controls)
+		list.key("j")
+		result := list.key(tc.key)
+		if !result.handled || result.notice != "" || result.open != nil || controls.action != tc.action || controls.id != target.ID {
+			t.Errorf("key=%q status=%s got %s(%d) result=%+v", tc.key, tc.status, controls.action, controls.id, result)
+		}
+	}
+}
+
+func TestTunnelListCommitsOnlySuccessfulDelete(t *testing.T) {
+	controls := &listControlsStub{items: []tunnel.Snapshot{{ID: 41}, {ID: 72, Status: tunnel.StatusRunning, UploadSpeed: 32}}}
+	list := newTunnelList(controls)
+	list.sample()
+	list.key("down")
+	if result := list.key("f"); result.open == nil || result.open.ID != 72 {
+		t.Fatal("SFTP did not get the selected snapshot")
+	}
+	controls.err = fmt.Errorf("delete failed")
+	if result := list.key("d"); result.notice != "delete failed" || list.selected != 1 || len(list.history[72]) != 1 {
+		t.Fatal("failed delete discarded the selection or history")
+	}
+	controls.err = nil
+	if result := list.key("d"); result.notice != "" || list.selected != 0 || len(list.history[72]) != 0 || len(list.history[41]) != 1 {
+		t.Fatal("delete should select previous row and discard only the deleted history")
 	}
 }

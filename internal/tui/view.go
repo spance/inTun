@@ -38,7 +38,7 @@ func (m Model) renderView() string {
 	}
 	var frame tunnelFrame
 	if m.screen == ScreenMain {
-		frame = m.tunnelFrame()
+		frame = m.list.frame()
 	}
 	shortcuts := m.renderShortcuts(frame)
 
@@ -64,7 +64,7 @@ func (m Model) renderView() string {
 	switch m.screen {
 	case ScreenMain:
 		available := height - strings.Count(b.String(), "\n") - lipgloss.Height(shortcuts)
-		b.WriteString(m.renderMainScreen(frame, available))
+		b.WriteString(m.list.view(frame, width, available))
 	case ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort:
 		b.WriteString(m.create.view(m.screen, width, height))
 	case ScreenSFTP:

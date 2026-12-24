@@ -10,7 +10,7 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-func (m Model) renderTunnelRow(t tunnel.Snapshot, width int, focused bool) string {
+func (l *tunnelList) renderRow(t tunnel.Snapshot, width int, focused bool) string {
 	status := t.Status.String()
 	borderColor := colorSurface
 	if t.Status == tunnel.StatusError {
@@ -67,7 +67,7 @@ func (m Model) renderTunnelRow(t tunnel.Snapshot, width int, focused bool) strin
 	secondLeft := rowAccentStyle.Render(typeLabel) + rowTextStyle.Render("  ") + renderTunnelRouteText(truncateMiddle(route, routeWidth))
 	rightRendered := rowMutedStyle.Width(rightWidth).Render(secondRight)
 	second := fitLine(secondLeft, leftWidth) + " " + rightRendered
-	flow := renderTunnelFlowLine(t, m.trafficHist[t.ID], textW)
+	flow := renderTunnelFlowLine(t, l.history[t.ID], textW)
 	lines := []string{first, second, flow}
 	if t.Status == tunnel.StatusError && t.Error != "" {
 		lines = append(lines, renderTunnelErrorHint(t, textW-2)...)
