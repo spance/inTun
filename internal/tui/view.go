@@ -45,7 +45,7 @@ func (m Model) renderView() string {
 	var b strings.Builder
 	var title string
 	if m.screen == ScreenSFTP {
-		title = fmt.Sprintf("inTun  %s", m.sftpHostLabel)
+		title = fmt.Sprintf("inTun  %s", m.files.hostLabel)
 	} else {
 		title = "inTun  Interactive SSH Tunnel"
 	}
@@ -68,7 +68,7 @@ func (m Model) renderView() string {
 	case ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort:
 		b.WriteString(m.create.view(m.screen, width, height))
 	case ScreenSFTP:
-		b.WriteString(m.renderSFTPScreen())
+		b.WriteString(m.filePage().view())
 	}
 
 	content := b.String()

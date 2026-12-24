@@ -25,7 +25,11 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		cmd := m.applyWizard(result)
 		return m, cmd
 	case ScreenSFTP:
-		return m.handleSFTPKeys(msg)
+		exit, cmd := m.filePage().key(msg)
+		if exit {
+			m.screen = ScreenMain
+		}
+		return m, cmd
 	}
 	return m, nil
 }

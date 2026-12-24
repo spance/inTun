@@ -80,8 +80,8 @@ func (m Model) renderQuitConfirmModal(width int) ModalView {
 }
 
 func (m Model) renderStatusOverlay(width int) ModalView {
-	if m.sftpPendingPlan != nil {
-		return renderModalSpec(width, syncConfirmation(m.sftpPendingPlan.Summary()))
+	if m.screen == ScreenSFTP && m.files.pending != nil {
+		return m.filePage().confirmation(width)
 	}
 	if m.statusMsg == "" {
 		return ModalView{}

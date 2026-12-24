@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 
@@ -22,77 +21,71 @@ type sftpTransferResult struct {
 	err     error
 }
 
-func (m Model) planSync(request sftp.SyncRequest) (Model, tea.Cmd) {
+func (m filePage) planSync(request sftp.SyncRequest) tea.Cmd {
 	label := "Checking destination"
 	if request.Recursive {
 		label = "Scanning directory"
 	}
-	m, operationID, ctx := m.beginSFTPOperation(label)
-	client := m.sftpClient
-	return m, func() tea.Msg {
+	operationID, ctx := m.begin(label)
+	client := m.client
+	return func() tea.Msg {
 		plan, err := client.Plan(ctx, request)
 		return sftpPlanResultMsg{operationID: operationID, plan: plan, err: err}
 	}
 }
 
-func (m Model) handleSFTPPlanResult(msg sftpPlanResultMsg) (Model, tea.Cmd) {
-	m, current := m.finishSFTPOperation(msg.operationID)
-	if !current {
-		return m, nil
+func (m filePage) planned(msg sftpPlanResultMsg) tea.Cmd {
+	if !m.operation.finish(msg.operationID) {
+		return nil
 	}
 	if msg.err != nil {
 		m.setStatusMsg(fmt.Sprintf("Cannot prepare sync: %v", msg.err))
-		return m, nil
+		return nil
 	}
 	if msg.plan.NeedsConfirmation() {
-		m.sftpPendingPlan = &msg.plan
-		return m, nil
+		m.pending = &msg.plan
+		return nil
 	}
 	return m.executeSync(msg.plan)
 }
 
-func (m Model) executeSync(plan sftp.SyncPlan) (Model, tea.Cmd) {
+func (m filePage) executeSync(plan sftp.SyncPlan) tea.Cmd {
 	summary := plan.Summary()
 	if summary.Source == "" {
 		m.setStatusMsg("No file selected")
-		return m, nil
+		return nil
 	}
-	client := m.sftpClient
+	client := m.client
 	if client == nil {
 		m.setStatusMsg("SFTP client is not connected")
-		return m, nil
+		return nil
 	}
-	m.sftpTransferring = true
-	m.sftpDirection = transferArrow(summary.SyncRequest)
+	transferID, ctx := m.transfer.start(m.ctx)
+	m.transfer.direction = transferArrow(summary.SyncRequest)
 	progress := sftp.NewProgressInfo(filepath.Base(summary.Source), summary.TotalBytes)
-	m.sftpProgress = progress
-	m.sftpPrevDone = 0
-	m.sftpTransferID++
-	transferID := m.sftpTransferID
-	ctx, cancel := context.WithCancel(m.sftpContext())
-	m.sftpCancel = cancel
-	return m, func() tea.Msg {
-		defer cancel()
+	m.transfer.progress = progress
+	m.transfer.previous = 0
+	return func() tea.Msg {
 		report, err := client.Execute(ctx, plan, progress.Update)
 		return sftpTransferResult{id: transferID, request: summary.SyncRequest, report: report, err: err}
 	}
 }
 
-func (m Model) handleSFTPTransferResult(msg sftpTransferResult) (Model, tea.Cmd) {
-	if msg.id != m.sftpTransferID {
-		return m, nil
+func (m filePage) transferred(msg sftpTransferResult) tea.Cmd {
+	if !m.transfer.finish(msg.id) {
+		return nil
 	}
-	m.sftpTransferring = false
-	m.sftpCancel = nil
-	if m.sftpProgress != nil {
-		m.sftpProgress.SetActive(false)
-	}
-	if m.screen != ScreenSFTP {
-		return m, nil
+	if m.transfer.progress != nil {
+		m.transfer.progress.SetActive(false)
 	}
 	m.setStatusConfirm(formatTransferResult(msg))
-	if m.sftpClient == nil || msg.err != nil && msg.report.FilesCopied == 0 {
-		return m, nil
+	if m.client == nil || msg.err != nil && msg.report.FilesCopied == 0 {
+		return nil
 	}
-	return m.refreshSFTPFilesCmd()
+	// A directory change already in flight must win over the automatic refresh.
+	if m.operation.active {
+		m.needsRefresh = true
+		return nil
+	}
+	return m.refresh()
 }

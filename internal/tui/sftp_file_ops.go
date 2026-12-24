@@ -4,62 +4,37 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
 )
 
-func (m Model) sftpPreviewFile() (tea.Model, tea.Cmd) {
-	files := m.currentSFTPFiles()
-	cursor := m.sftpCursor[m.sftpFocus]
-	if cursor == 0 || cursor > len(files) {
-		m.setStatusMsg("No file selected")
-		return m, nil
+func (p filePage) previewFile() tea.Cmd {
+	entry, ok := p.selectedEntry()
+	if !ok {
+		return nil
 	}
-	entry := files[cursor-1]
 	if entry.IsDir {
-		m.setStatusMsg("Cannot preview a directory")
-		return m, nil
+		p.setStatusMsg("Cannot preview a directory")
+		return nil
 	}
-
-	if m.sftpFocus == 0 {
-		return m.previewSFTPFile(0, filepath.Join(m.sftpLocalDir, entry.Name))
-	}
-	return m.previewSFTPFile(1, sftp.JoinRemotePath(m.sftpRemoteDir, entry.Name))
+	return p.preview(p.focus, p.focus.child(p.activePanel().dir, entry.Name))
 }
 
-func (m Model) sftpConfirmRename() (tea.Model, tea.Cmd) {
-	files := m.currentSFTPFiles()
-	cursor := m.sftpCursor[m.sftpFocus]
-	if cursor == 0 || cursor > len(files) {
-		m.sftpRenaming = false
-		m.sftpRenameInput = ""
-		return m, nil
+func (p filePage) confirmRename() tea.Cmd {
+	name := p.drawer.text
+	p.drawer = fileDrawer{}
+	entry, ok := p.selectedEntry()
+	if !ok || name == "" || name == entry.Name {
+		return nil
 	}
-
-	oldName := files[cursor-1].Name
-	newName := m.sftpRenameInput
-	m.sftpRenaming = false
-	m.sftpRenameInput = ""
-
-	if newName == "" || newName == oldName {
-		return m, nil
+	if err := validateRenameName(name); err != nil {
+		p.setStatusMsg(fmt.Sprintf("Rename failed: %v", err))
+		return nil
 	}
-	if err := validateRenameName(newName); err != nil {
-		m.setStatusMsg(fmt.Sprintf("Rename failed: %v", err))
-		return m, nil
-	}
-
-	if m.sftpFocus == 0 {
-		oldPath := filepath.Join(m.sftpLocalDir, oldName)
-		newPath := filepath.Join(m.sftpLocalDir, newName)
-		return m.renameSFTPEntry(0, oldPath, newPath)
-	}
-	oldPath := sftp.JoinRemotePath(m.sftpRemoteDir, oldName)
-	newPath := sftp.JoinRemotePath(m.sftpRemoteDir, newName)
-	return m.renameSFTPEntry(1, oldPath, newPath)
+	dir := p.activePanel().dir
+	return p.rename(p.focus, p.focus.child(dir, entry.Name), p.focus.child(dir, name))
 }
 
 func readPreviewBytes(path string, limit int64) ([]byte, error) {
@@ -80,6 +55,9 @@ func validateRenameName(name string) error {
 	}
 	if strings.ContainsAny(name, `/\`) {
 		return fmt.Errorf("name must not contain path separators")
+	}
+	if !sftp.ValidEntryName(name) {
+		return fmt.Errorf("invalid file name")
 	}
 	return nil
 }

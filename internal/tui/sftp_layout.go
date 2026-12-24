@@ -1,116 +1,52 @@
 package tui
 
-import (
-	"context"
-
-	"github.com/spance/intun/internal/sftp"
-)
-
 const (
-	sftpTopBarRows          = 1
-	sftpShortcutRows        = 1
-	sftpViewPaddingRows     = 1
-	sftpPanelGapRows        = 1
-	sftpPanelFrameRows      = 2
-	sftpPanelHeaderRows     = 3
-	sftpPanelRowsAroundList = sftpPanelFrameRows + sftpPanelHeaderRows
-	sftpDetailRows          = 1
-	sftpOuterChromeRows     = sftpTopBarRows + sftpShortcutRows + sftpViewPaddingRows + sftpPanelGapRows + sftpDetailRows + sftpPanelRowsAroundList
-	sftpMinListRows         = 5
+	sftpFrameRows           = 2 // top bar and shortcuts
+	sftpPanelRowsAroundList = 5 // two borders, title, breadcrumb and rule
 	sftpRenameDrawerRows    = 3
 	sftpTransferDrawerRows  = 4
 	sftpLoadingDrawerRows   = 3
 	sftpPreviewFrameRows    = 3
 )
 
-func (m Model) currentSFTPFiles() []sftp.FileEntry {
-	if m.sftpFocus == 0 {
-		return m.sftpLocalFiles
-	}
-	return m.sftpRemoteFiles
+type fileLayout struct {
+	listRows, previewRows    int
+	compact, detail, loading bool
 }
 
-func (m Model) sftpContext() context.Context {
-	if m.cancelCtx != nil {
-		return m.cancelCtx
+// Reserve space for active work first. Keep at least a path and the cursor
+// visible, even at the minimum supported terminal height.
+func (p filePage) layout() fileLayout {
+	var layout fileLayout
+	rows := p.height - sftpFrameRows
+	switch p.drawer.kind {
+	case renameDrawer:
+		rows -= sftpRenameDrawerRows
+	case previewDrawer:
+		layout.previewRows = max(1, min(p.previewHeight(), rows-sftpPreviewFrameRows-2))
+		rows -= sftpPreviewFrameRows + layout.previewRows
 	}
-	return context.Background()
+	if p.transfer.active {
+		rows -= sftpTransferDrawerRows
+	}
+	if p.operation.active && rows >= sftpLoadingDrawerRows+2 {
+		layout.loading = true
+		rows -= sftpLoadingDrawerRows
+	}
+	if rows <= sftpPanelRowsAroundList {
+		layout.compact = true
+		layout.listRows = max(1, rows-1)
+		return layout
+	}
+	rows -= sftpPanelRowsAroundList
+	if rows > 1 {
+		layout.detail = true
+		rows--
+	}
+	layout.listRows = rows
+	return layout
 }
 
-func (m Model) sftpListVisibleItems() int {
-	visible := m.height - sftpOuterChromeRows - m.sftpDrawerHeight()
-	if visible < sftpMinListRows {
-		return sftpMinListRows
-	}
-	return visible
-}
-
-func (m Model) sftpPanelHeight() int {
-	return m.sftpListVisibleItems() + sftpPanelRowsAroundList
-}
-
-func (m Model) normalizeSFTPScroll() Model {
-	visibleItems := m.sftpListVisibleItems()
-	for panel := 0; panel < 2; panel++ {
-		totalItems := len(m.sftpLocalFiles) + 1
-		if panel == 1 {
-			totalItems = len(m.sftpRemoteFiles) + 1
-		}
-		if totalItems < 1 {
-			totalItems = 1
-		}
-
-		maxCursor := totalItems - 1
-		if m.sftpCursor[panel] < 0 {
-			m.sftpCursor[panel] = 0
-		}
-		if m.sftpCursor[panel] > maxCursor {
-			m.sftpCursor[panel] = maxCursor
-		}
-		if m.sftpScroll[panel] < 0 {
-			m.sftpScroll[panel] = 0
-		}
-		if m.sftpCursor[panel] < m.sftpScroll[panel] {
-			m.sftpScroll[panel] = m.sftpCursor[panel]
-		}
-		if m.sftpCursor[panel] >= m.sftpScroll[panel]+visibleItems {
-			m.sftpScroll[panel] = m.sftpCursor[panel] - visibleItems + 1
-		}
-		maxScroll := totalItems - visibleItems
-		if maxScroll < 0 {
-			maxScroll = 0
-		}
-		if m.sftpScroll[panel] > maxScroll {
-			m.sftpScroll[panel] = maxScroll
-		}
-	}
-	return m
-}
-
-func (m Model) sftpDrawerHeight() int {
-	height := 0
-	if m.sftpRenaming {
-		height += sftpRenameDrawerRows
-	}
-	if m.sftpTransferring {
-		height += sftpTransferDrawerRows
-	}
-	if m.sftpLoading {
-		height += sftpLoadingDrawerRows
-	}
-	if m.sftpPreviewing {
-		height += m.sftpPreviewHeight() + sftpPreviewFrameRows
-	}
-	return height
-}
-
-func (m Model) sftpPreviewHeight() int {
-	height := m.height / 4
-	if height < 4 {
-		height = 4
-	}
-	if height > 8 {
-		height = 8
-	}
-	return height
+func (p filePage) previewHeight() int {
+	return max(4, min(8, p.height/4))
 }

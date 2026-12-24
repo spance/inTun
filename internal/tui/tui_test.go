@@ -711,12 +711,12 @@ func TestSFTPTransferErrorSetsStatus(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
 	m.screen = ScreenSFTP
-	m.sftpTransferring = true
-	m.sftpProgress = sftp.NewProgressInfo("file.txt", 100)
+	m.files.transfer.active = true
+	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 100)
 
 	m = updateModel(m, sftpTransferResult{err: fmt.Errorf("permission denied")})
 
-	if m.sftpTransferring {
+	if m.files.transfer.active {
 		t.Fatal("transfer should be marked complete after result")
 	}
 	if m.statusMsg == "" || !strings.Contains(m.statusMsg, "permission denied") {
@@ -728,7 +728,7 @@ func TestSFTPTransferErrorSetsStatus(t *testing.T) {
 	if !strings.Contains(m.statusMsg, "FROM:") || !strings.Contains(m.statusMsg, "TO:") {
 		t.Fatalf("statusMsg = %q, want source and target context", m.statusMsg)
 	}
-	if m.sftpProgress.Snapshot().Active {
+	if m.files.transfer.progress.Snapshot().Active {
 		t.Fatal("progress should be inactive after result")
 	}
 }
@@ -769,13 +769,13 @@ func TestStaleSFTPTransferResultIsIgnored(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
 	m.screen = ScreenSFTP
-	m.sftpTransferID = 2
-	m.sftpTransferring = true
-	m.sftpProgress = sftp.NewProgressInfo("file.txt", 100)
+	m.files.transfer.id = 2
+	m.files.transfer.active = true
+	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 100)
 
 	m = updateModel(m, sftpTransferResult{id: 1, err: fmt.Errorf("old failure")})
 
-	if !m.sftpTransferring {
+	if !m.files.transfer.active {
 		t.Fatal("stale transfer result should not stop the current transfer")
 	}
 	if m.statusMsg != "" {
@@ -823,10 +823,11 @@ func TestValidateSingleSyncSourceRejectsLocalSymlink(t *testing.T) {
 	}
 
 	m := newTestModel(nil)
-	m.sftpLocalDir = tmpDir
-	m.sftpClient = newSyncClient(t)
-	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: link, Target: "remote/link.txt"})
-	m = runCommandChain(t, updated, cmd)
+	m.files.panels[local].dir = tmpDir
+	m.files.client = newSyncClient(t)
+	m.screen = ScreenSFTP
+	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: link, Target: "remote/link.txt"})
+	m = runCommandChain(t, m, cmd)
 	if !strings.Contains(m.statusMsg, "symbolic link") {
 		t.Fatalf("statusMsg = %q, want symbolic link skip reason", m.statusMsg)
 	}
@@ -835,21 +836,21 @@ func TestValidateSingleSyncSourceRejectsLocalSymlink(t *testing.T) {
 func TestSFTPKeyFlowSwitchesFocusAndMovesOnlyActivePanel(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "local.txt"}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "remote.txt"}}
-	m.sftpFocus = 0
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "local.txt"}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt"}}
+	m.files.focus = 0
 
 	m = updateModel(m, keyTab())
-	if m.sftpFocus != 1 {
-		t.Fatalf("Tab should switch focus to remote panel, got %d", m.sftpFocus)
+	if m.files.focus != 1 {
+		t.Fatalf("Tab should switch focus to remote panel, got %d", m.files.focus)
 	}
 
 	m = updateModel(m, keyDown())
-	if m.sftpCursor[1] != 1 {
-		t.Fatalf("remote cursor = %d, want 1", m.sftpCursor[1])
+	if m.files.panels[remote].cursor.index != 1 {
+		t.Fatalf("remote cursor = %d, want 1", m.files.panels[remote].cursor.index)
 	}
-	if m.sftpCursor[0] != 0 {
-		t.Fatalf("local cursor should not move while remote is focused, got %d", m.sftpCursor[0])
+	if m.files.panels[local].cursor.index != 0 {
+		t.Fatalf("local cursor should not move while remote is focused, got %d", m.files.panels[local].cursor.index)
 	}
 }
 
@@ -865,35 +866,33 @@ func TestSFTPEnterDirNavigatesLocalDirectories(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalDir = tmpDir
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "child", IsDir: true}}
-	m.sftpCursor[0] = 1
+	m.files.focus = 0
+	m.files.panels[local].dir = tmpDir
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "child", IsDir: true}}
+	m.files.panels[local].cursor.index = 1
 
-	updated, cmd := m.sftpEnterDir()
-	m = updated.(Model)
+	cmd := m.filePage().enterDir()
 	m = runCommandChain(t, m, cmd)
 
-	if m.sftpLocalDir != childDir {
-		t.Fatalf("sftpLocalDir = %q, want %q", m.sftpLocalDir, childDir)
+	if m.files.panels[local].dir != childDir {
+		t.Fatalf("sftpLocalDir = %q, want %q", m.files.panels[local].dir, childDir)
 	}
-	if len(m.sftpLocalFiles) != 1 || m.sftpLocalFiles[0].Name != "inside.txt" {
-		t.Fatalf("local files = %#v, want inside.txt", m.sftpLocalFiles)
+	if len(m.files.panels[local].files) != 1 || m.files.panels[local].files[0].Name != "inside.txt" {
+		t.Fatalf("local files = %#v, want inside.txt", m.files.panels[local].files)
 	}
-	if m.sftpCursor[0] != 0 || m.sftpScroll[0] != 0 {
-		t.Fatalf("cursor/scroll = %d/%d, want reset", m.sftpCursor[0], m.sftpScroll[0])
+	if m.files.panels[local].cursor.index != 0 || m.files.panels[local].cursor.offset != 0 {
+		t.Fatalf("cursor/scroll = %d/%d, want reset", m.files.panels[local].cursor.index, m.files.panels[local].cursor.offset)
 	}
 }
 
 func TestSFTPEnterDirRejectsFileSelection(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt"}}
-	m.sftpCursor[0] = 1
+	m.files.focus = 0
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt"}}
+	m.files.panels[local].cursor.index = 1
 
-	updated, _ := m.sftpEnterDir()
-	m = updated.(Model)
+	m.filePage().enterDir()
 
 	if !strings.Contains(m.statusMsg, "preview") {
 		t.Fatalf("statusMsg = %q, want preview hint", m.statusMsg)
@@ -903,13 +902,12 @@ func TestSFTPEnterDirRejectsFileSelection(t *testing.T) {
 func TestSFTPNavigateToCancelledContext(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
+	m.files.focus = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	m.cancelCtx = ctx
 
-	updated, cmd := m.sftpNavigateTo(t.TempDir())
-	m = updated.(Model)
+	cmd := m.filePage().navigate(m.files.focus, t.TempDir())
 	m = runCommandChain(t, m, cmd)
 
 	if !strings.Contains(m.statusMsg, "cancelled") {
@@ -932,19 +930,19 @@ func TestSFTPKeyFlowBlocksActionsDuringTransfer(t *testing.T) {
 		t.Run(tt.fieldName, func(t *testing.T) {
 			m := newTestModel(nil)
 			m.screen = ScreenSFTP
-			m.sftpTransferring = true
-			m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt", Size: 1}}
-			m.sftpCursor[0] = 1
+			m.files.transfer.active = true
+			m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt", Size: 1}}
+			m.files.panels[local].cursor.index = 1
 
 			m = updateModel(m, tt.key)
 
 			if !strings.Contains(m.statusMsg, "Wait for transfer") {
 				t.Fatalf("statusMsg = %q, want transfer guard", m.statusMsg)
 			}
-			if m.sftpRenaming {
+			if m.files.drawer.kind == renameDrawer {
 				t.Fatal("rename mode should not start during transfer")
 			}
-			if m.sftpPreviewing {
+			if m.files.drawer.kind == previewDrawer {
 				t.Fatal("preview should not open during transfer")
 			}
 		})
@@ -954,38 +952,38 @@ func TestSFTPKeyFlowBlocksActionsDuringTransfer(t *testing.T) {
 func TestSFTPRenameInputEditsAndEscCancels(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpRenaming = true
-	m.sftpRenameInput = "old"
+	m.files.drawer.kind = renameDrawer
+	m.files.drawer.text = "old"
 
 	m = updateModel(m, keyMsg("x"))
-	if m.sftpRenameInput != "oldx" {
-		t.Fatalf("rename input = %q, want oldx", m.sftpRenameInput)
+	if m.files.drawer.text != "oldx" {
+		t.Fatalf("rename input = %q, want oldx", m.files.drawer.text)
 	}
 
 	m = updateModel(m, keyBackspace())
-	if m.sftpRenameInput != "old" {
-		t.Fatalf("rename input after backspace = %q, want old", m.sftpRenameInput)
+	if m.files.drawer.text != "old" {
+		t.Fatalf("rename input after backspace = %q, want old", m.files.drawer.text)
 	}
 
 	m = updateModel(m, keyEsc())
-	if m.sftpRenaming || m.sftpRenameInput != "" {
-		t.Fatalf("Esc should cancel rename input, renaming=%v input=%q", m.sftpRenaming, m.sftpRenameInput)
+	if (m.files.drawer.kind == renameDrawer) || m.files.drawer.text != "" {
+		t.Fatalf("Esc should cancel rename input, renaming=%v input=%q", (m.files.drawer.kind == renameDrawer), m.files.drawer.text)
 	}
 }
 
 func TestSFTPStartSyncRejectsDirectoryBeforeClientUse(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpCursor[0] = 1
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.files.focus = 0
+	m.files.panels[local].cursor.index = 1
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
 	m = updateModel(m, keyMsg("s"))
 
 	if !strings.Contains(m.statusMsg, "Use [r] for directory sync") {
 		t.Fatalf("statusMsg = %q, want directory sync hint", m.statusMsg)
 	}
-	if m.sftpTransferring {
+	if m.files.transfer.active {
 		t.Fatal("directory selected with file sync should not start transfer")
 	}
 }
@@ -993,11 +991,11 @@ func TestSFTPStartSyncRejectsDirectoryBeforeClientUse(t *testing.T) {
 func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 1
-	m.sftpCursor[1] = 1
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.files.focus = 1
+	m.files.panels[remote].cursor.index = 1
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
-	m, cmd := m.startSync(false)
+	cmd := m.filePage().startSync(false)
 
 	if cmd != nil {
 		t.Fatal("directory selected with remote file sync should not return a command")
@@ -1005,7 +1003,7 @@ func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 	if !strings.Contains(m.statusMsg, "Use [r] for directory sync") {
 		t.Fatalf("statusMsg = %q, want directory sync hint", m.statusMsg)
 	}
-	if m.sftpTransferring {
+	if m.files.transfer.active {
 		t.Fatal("remote directory selected with file sync should not start transfer")
 	}
 }
@@ -1013,12 +1011,12 @@ func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 func TestSFTPExecuteRejectsEmptyPlan(t *testing.T) {
 	m := newTestModel(nil)
 
-	m, cmd := m.executeSync(sftp.SyncPlan{})
+	cmd := m.filePage().executeSync(sftp.SyncPlan{})
 
 	if cmd != nil {
 		t.Fatal("empty pending sync should not return a command")
 	}
-	if m.sftpTransferring {
+	if m.files.transfer.active {
 		t.Fatal("empty pending sync should not enter transferring state")
 	}
 	if !strings.Contains(m.statusMsg, "No file selected") {
@@ -1034,15 +1032,16 @@ func TestValidateSingleSyncSourceRejectsLocalDirectoryAndMissing(t *testing.T) {
 	}
 
 	m := newTestModel(nil)
-	m.sftpClient = newSyncClient(t)
-	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: filepath.Join(tmpDir, "missing"), Target: "remote/missing"})
-	m = runCommandChain(t, updated, cmd)
+	m.files.client = newSyncClient(t)
+	m.screen = ScreenSFTP
+	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: filepath.Join(tmpDir, "missing"), Target: "remote/missing"})
+	m = runCommandChain(t, m, cmd)
 	if !strings.Contains(m.statusMsg, "source no longer exists") {
 		t.Fatalf("missing source status=%q, want rejection", m.statusMsg)
 	}
 
-	updated, cmd = m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: childDir, Target: "remote/child"})
-	m = runCommandChain(t, updated, cmd)
+	cmd = m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: childDir, Target: "remote/child"})
+	m = runCommandChain(t, m, cmd)
 	if !strings.Contains(m.statusMsg, "skipped non-regular file: directory") {
 		t.Fatalf("directory source status=%q, want non-regular rejection", m.statusMsg)
 	}
@@ -1051,9 +1050,9 @@ func TestValidateSingleSyncSourceRejectsLocalDirectoryAndMissing(t *testing.T) {
 func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
+	m.files.focus = 0
 
-	m, cmd := m.startSync(true)
+	cmd := m.filePage().startSync(true)
 	if cmd != nil {
 		t.Fatal("missing recursive selection should not return a command")
 	}
@@ -1062,9 +1061,9 @@ func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 	}
 
 	m.statusMsg = ""
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt"}}
-	m.sftpCursor[0] = 1
-	m, cmd = m.startSync(true)
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt"}}
+	m.files.panels[local].cursor.index = 1
+	cmd = m.filePage().startSync(true)
 	if cmd != nil {
 		t.Fatal("file recursive sync should not return a command")
 	}
@@ -1075,9 +1074,9 @@ func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 
 func TestRenderSFTPPreviewTruncatesAndCapsLines(t *testing.T) {
 	m := newTestModel(nil)
-	m.sftpPreview = "abcdefghijklmnopqrstuvwxyz\nline-2\nline-3"
+	m.files.drawer.text = "abcdefghijklmnopqrstuvwxyz\nline-2\nline-3"
 
-	rendered := stripANSI(m.renderSFTPPreview(10, 2))
+	rendered := stripANSI(m.filePage().renderSFTPPreview(10, 2))
 	if !strings.Contains(rendered, "Preview") {
 		t.Fatalf("preview render missing title:\n%s", rendered)
 	}
@@ -1102,43 +1101,39 @@ func TestSFTPPreviewLocalTextAndBinary(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalDir = tmpDir
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "text.txt"}, {Name: "binary.bin"}}
-	m.sftpCursor[0] = 1
+	m.files.focus = 0
+	m.files.panels[local].dir = tmpDir
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "text.txt"}, {Name: "binary.bin"}}
+	m.files.panels[local].cursor.index = 1
 
-	updated, cmd := m.sftpPreviewFile()
-	m = updated.(Model)
+	cmd := m.filePage().previewFile()
 	m = runCommandChain(t, m, cmd)
-	if !m.sftpPreviewing || m.sftpPreview != "hello" {
-		t.Fatalf("text preview = %q previewing=%v, want hello true", m.sftpPreview, m.sftpPreviewing)
+	if !(m.files.drawer.kind == previewDrawer) || m.files.drawer.text != "hello" {
+		t.Fatalf("text preview = %q previewing=%v, want hello true", m.files.drawer.text, (m.files.drawer.kind == previewDrawer))
 	}
 
-	m.sftpCursor[0] = 2
-	updated, cmd = m.sftpPreviewFile()
-	m = updated.(Model)
+	m.files.panels[local].cursor.index = 2
+	cmd = m.filePage().previewFile()
 	m = runCommandChain(t, m, cmd)
-	if m.sftpPreview != "[binary file]" {
-		t.Fatalf("binary preview = %q, want binary marker", m.sftpPreview)
+	if m.files.drawer.text != "[binary file]" {
+		t.Fatalf("binary preview = %q, want binary marker", m.files.drawer.text)
 	}
 }
 
 func TestSFTPPreviewRejectsDirectoryAndMissingSelection(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.files.focus = 0
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
-	updated, _ := m.sftpPreviewFile()
-	m = updated.(Model)
+	m.filePage().previewFile()
 	if !strings.Contains(m.statusMsg, "No file selected") {
 		t.Fatalf("statusMsg = %q, want no selection", m.statusMsg)
 	}
 
 	m.statusMsg = ""
-	m.sftpCursor[0] = 1
-	updated, _ = m.sftpPreviewFile()
-	m = updated.(Model)
+	m.files.panels[local].cursor.index = 1
+	m.filePage().previewFile()
 	if !strings.Contains(m.statusMsg, "Cannot preview a directory") {
 		t.Fatalf("statusMsg = %q, want directory rejection", m.statusMsg)
 	}
@@ -1153,36 +1148,35 @@ func TestSFTPConfirmRenameLocalSuccess(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalDir = tmpDir
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "old.txt"}}
-	m.sftpCursor[0] = 1
-	m.sftpRenaming = true
-	m.sftpRenameInput = "new.txt"
+	m.files.focus = 0
+	m.files.panels[local].dir = tmpDir
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "old.txt"}}
+	m.files.panels[local].cursor.index = 1
+	m.files.drawer.kind = renameDrawer
+	m.files.drawer.text = "new.txt"
 
-	updated, cmd := m.sftpConfirmRename()
-	m = updated.(Model)
+	cmd := m.filePage().confirmRename()
 	m = runCommandChain(t, m, cmd)
 
 	if _, err := os.Stat(filepath.Join(tmpDir, "new.txt")); err != nil {
 		t.Fatalf("renamed file missing: %v", err)
 	}
-	if m.sftpRenaming || m.sftpRenameInput != "" {
-		t.Fatalf("rename state not cleared: renaming=%v input=%q", m.sftpRenaming, m.sftpRenameInput)
+	if (m.files.drawer.kind == renameDrawer) || m.files.drawer.text != "" {
+		t.Fatalf("rename state not cleared: renaming=%v input=%q", (m.files.drawer.kind == renameDrawer), m.files.drawer.text)
 	}
 }
 
 func TestSFTPContextAndPreviewHeightFallbacks(t *testing.T) {
 	m := Model{}
-	if m.sftpContext() == nil {
+	if m.filePage().ctx == nil {
 		t.Fatal("sftpContext should return a background context when cancelCtx is nil")
 	}
 	m.height = 8
-	if got := m.sftpPreviewHeight(); got != 4 {
+	if got := m.filePage().previewHeight(); got != 4 {
 		t.Fatalf("small preview height = %d, want 4", got)
 	}
 	m.height = 80
-	if got := m.sftpPreviewHeight(); got != 8 {
+	if got := m.filePage().previewHeight(); got != 8 {
 		t.Fatalf("large preview height = %d, want 8", got)
 	}
 }
@@ -1192,19 +1186,19 @@ func TestSFTPScrollStateTracksCursor(t *testing.T) {
 	m.screen = ScreenSFTP
 	m.height = 18
 	for i := 0; i < 30; i++ {
-		m.sftpLocalFiles = append(m.sftpLocalFiles, sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i)})
+		m.files.panels[local].files = append(m.files.panels[local].files, sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i)})
 	}
 
 	for i := 0; i < 15; i++ {
 		m = updateModel(m, keyDown())
 	}
 
-	visible := m.sftpListVisibleItems()
-	if m.sftpScroll[0] == 0 {
+	visible := m.filePage().layout().listRows
+	if m.files.panels[local].cursor.offset == 0 {
 		t.Fatal("scroll should advance when cursor moves below the visible list")
 	}
-	if m.sftpCursor[0] < m.sftpScroll[0] || m.sftpCursor[0] >= m.sftpScroll[0]+visible {
-		t.Fatalf("cursor %d should be visible in scroll window [%d,%d)", m.sftpCursor[0], m.sftpScroll[0], m.sftpScroll[0]+visible)
+	if m.files.panels[local].cursor.index < m.files.panels[local].cursor.offset || m.files.panels[local].cursor.index >= m.files.panels[local].cursor.offset+visible {
+		t.Fatalf("cursor %d should be visible in scroll window [%d,%d)", m.files.panels[local].cursor.index, m.files.panels[local].cursor.offset, m.files.panels[local].cursor.offset+visible)
 	}
 }
 
@@ -1213,13 +1207,14 @@ func TestSFTPPanelHeightMatchesVisibleRows(t *testing.T) {
 	m.screen = ScreenSFTP
 	m.height = 24
 
-	if got, want := m.sftpPanelHeight()-sftpPanelRowsAroundList, m.sftpListVisibleItems(); got != want {
-		t.Fatalf("panel list rows = %d, want %d", got, want)
-	}
-
-	m.sftpTransferring = true
-	if got, want := m.sftpPanelHeight()-sftpPanelRowsAroundList, m.sftpListVisibleItems(); got != want {
-		t.Fatalf("panel list rows with drawer = %d, want %d", got, want)
+	for _, transferring := range []bool{false, true} {
+		m.files.transfer.active = transferring
+		p := m.filePage()
+		rows := p.layout().listRows
+		view := p.renderPanel(local, 52, rows+sftpPanelRowsAroundList)
+		if got := strings.Count(view, "\n") + 1 - sftpPanelRowsAroundList; got != rows {
+			t.Fatalf("panel list rows = %d, want %d (transfer=%v)", got, rows, transferring)
+		}
 	}
 }
 
@@ -1258,15 +1253,14 @@ func TestSFTPConfirmRenameRejectsPathInput(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpLocalDir = tmpDir
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "old.txt"}}
-	m.sftpCursor[0] = 1
-	m.sftpFocus = 0
-	m.sftpRenaming = true
-	m.sftpRenameInput = "../moved.txt"
+	m.files.panels[local].dir = tmpDir
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "old.txt"}}
+	m.files.panels[local].cursor.index = 1
+	m.files.focus = 0
+	m.files.drawer.kind = renameDrawer
+	m.files.drawer.text = "../moved.txt"
 
-	updated, _ := m.sftpConfirmRename()
-	m = updated.(Model)
+	m.filePage().confirmRename()
 
 	if _, err := os.Stat(oldPath); err != nil {
 		t.Fatalf("original file should remain after invalid rename: %v", err)
@@ -1282,16 +1276,16 @@ func TestSFTPConfirmRenameRejectsPathInput(t *testing.T) {
 func TestSFTPExitDuringTransferCancelsAndLeavesSFTP(t *testing.T) {
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
-	m.sftpTransferring = true
+	m.files.transfer.active = true
 	cancelled := false
-	m.sftpCancel = func() { cancelled = true }
+	m.files.transfer.cancel = func() { cancelled = true }
 
 	m = updateModel(m, keyMsg("q"))
 
 	if !cancelled {
 		t.Fatal("exit should cancel the active transfer")
 	}
-	if m.sftpTransferring {
+	if m.files.transfer.active {
 		t.Fatal("exit should clear transferring state after synchronous cancellation")
 	}
 	if m.screen != ScreenMain {
@@ -1304,15 +1298,15 @@ func TestStaleSFTPTransferResultKeepsTickAlive(t *testing.T) {
 	m.screen = ScreenSFTP
 	m.statusMsg = "visible"
 	m.statusTicks = 1
-	m.sftpTransferID = 2
-	m.sftpTransferring = true
-	m.sftpProgress = sftp.NewProgressInfo("file.txt", 1)
+	m.files.transfer.id = 2
+	m.files.transfer.active = true
+	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 1)
 
 	m = updateModel(m, sftpTransferResult{id: 1, err: context.Canceled, request: sftp.SyncRequest{Direction: sftp.SyncDownload}})
 	updated, cmd := m.Update(tickMsg{})
 	m = updated.(Model)
 
-	if !m.sftpTransferring {
+	if !m.files.transfer.active {
 		t.Fatal("stale transfer result should not stop the current transfer")
 	}
 	if m.statusMsg != "" {

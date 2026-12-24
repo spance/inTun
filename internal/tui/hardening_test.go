@@ -132,12 +132,12 @@ func TestResponsiveViewsStayInsideTerminal(t *testing.T) {
 	}
 
 	m.screen = ScreenSFTP
-	m.sftpFocus = 0
-	m.sftpLocalDir = "/local"
-	m.sftpRemoteDir = "/remote"
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "local.txt"}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "remote.txt"}}
-	rawSFTP := m.renderSFTPScreen()
+	m.files.focus = 0
+	m.files.panels[local].dir = "/local"
+	m.files.panels[remote].dir = "/remote"
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "local.txt"}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt"}}
+	rawSFTP := m.filePage().view()
 	rendered := stripANSI(rawSFTP)
 	if !strings.Contains(rendered, "LOCAL") || strings.Contains(rendered, "REMOTE  1 items") {
 		t.Fatalf("narrow SFTP should render only the focused panel:\n%s", rendered)
@@ -190,54 +190,55 @@ func TestSFTPAsyncPreflightAndStaleNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTestModel(nil)
-	updated, cmd := m.planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: source, Target: "/remote/source.txt"})
-	m = runCommandChain(t, updated, cmd)
+	m.screen = ScreenSFTP
+	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: source, Target: "/remote/source.txt"})
+	m = runCommandChain(t, m, cmd)
 	if !strings.Contains(m.statusMsg, "not connected") {
 		t.Fatalf("preflight status = %q", m.statusMsg)
 	}
 
-	m.sftpLocalDir = dir
-	updated, cmd = m.navigateSFTP(0, dir)
-	m = updated
-	m.sftpOperationID++
+	m.files.panels[local].dir = dir
+	cmd = m.filePage().navigate(0, dir)
+	m.files.operation.id++
 	m = runCommandChain(t, m, cmd)
-	if m.sftpLocalDir != dir || !m.sftpLoading {
-		t.Fatalf("stale navigation should not replace current operation: dir=%q loading=%v", m.sftpLocalDir, m.sftpLoading)
+	if m.files.panels[local].dir != dir || !m.files.operation.active {
+		t.Fatalf("stale navigation should not replace current operation: dir=%q loading=%v", m.files.panels[local].dir, m.files.operation.active)
 	}
 }
 
 func TestSFTPAsyncResultHandlers(t *testing.T) {
 	m := newTestModel(nil)
-	m.sftpOperationID = 1
-	m.sftpLoading = true
+	m.files.operation.id = 1
+	m.files.operation.active = true
 	client := sftp.NewClient(nil)
 	t.Cleanup(func() { _ = client.Close() })
-	m, cmd := m.handleSFTPOpenResult(sftpOpenResultMsg{
+	updated, cmd := m.Update(sftpOpenResultMsg{
 		operationID: 1,
 		Workspace:   sftp.Workspace{Client: client, LocalDir: "/local", RemoteDir: "/remote"},
 		tunnelID:    7,
 		hostLabel:   "alice@example.com:22",
 	})
-	if cmd != nil || m.screen != ScreenSFTP || m.sftpTunnelID != 7 || m.sftpLoading {
-		t.Fatalf("open result state = screen:%v tunnel:%d loading:%v", m.screen, m.sftpTunnelID, m.sftpLoading)
+	m = updated.(Model)
+	if cmd != nil || m.screen != ScreenSFTP || m.files.tunnelID != 7 || m.files.operation.active {
+		t.Fatalf("open result state = screen:%v tunnel:%d loading:%v", m.screen, m.files.tunnelID, m.files.operation.active)
 	}
 
-	m.sftpOperationID = 2
-	m.sftpLoading = true
-	m, cmd = m.handleSFTPPlanResult(sftpPlanResultMsg{operationID: 1, err: fmt.Errorf("stale")})
-	if cmd != nil || m.sftpPendingPlan != nil || !m.sftpLoading || m.statusMsg != "" {
+	m.files.operation.id = 2
+	m.files.operation.active = true
+	cmd = m.filePage().update(sftpPlanResultMsg{operationID: 1, err: fmt.Errorf("stale")})
+	if cmd != nil || m.files.pending != nil || !m.files.operation.active || m.statusMsg != "" {
 		t.Fatal("stale plan result should not replace the current operation")
 	}
 
-	m.sftpOperationID = 4
-	m.sftpLoading = true
-	m = m.handleSFTPRefreshResult(sftpRefreshResultMsg{
+	m.files.operation.id = 4
+	m.files.operation.active = true
+	m.filePage().update(sftpRefreshResultMsg{
 		operationID: 4,
 		localFiles:  []sftp.FileEntry{{Name: "local.txt"}},
 		remoteFiles: []sftp.FileEntry{{Name: "remote.txt"}},
 	})
-	if len(m.sftpLocalFiles) != 1 || len(m.sftpRemoteFiles) != 1 || m.sftpLoading {
-		t.Fatalf("refresh result was not applied: local=%v remote=%v", m.sftpLocalFiles, m.sftpRemoteFiles)
+	if len(m.files.panels[local].files) != 1 || len(m.files.panels[remote].files) != 1 || m.files.operation.active {
+		t.Fatalf("refresh result was not applied: local=%v remote=%v", m.files.panels[local].files, m.files.panels[remote].files)
 	}
 }
 

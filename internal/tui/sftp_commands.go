@@ -7,126 +7,42 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
-	"github.com/spance/intun/internal/tunnel"
 )
-
-type sftpOpenResultMsg struct {
-	operationID int
-	sftp.Workspace
-	tunnelID  int
-	hostLabel string
-	err       error
-}
 
 type sftpNavigateResultMsg struct {
 	operationID int
-	focus       int
+	focus       fileSide
 	path        string
 	files       []sftp.FileEntry
 	err         error
 }
 
-func (m Model) beginSFTPOperation(label string) (Model, int, context.Context) {
-	if m.sftpOperationCancel != nil {
-		m.sftpOperationCancel()
+func (p filePage) enterDir() tea.Cmd {
+	panel := p.activePanel()
+	if panel.cursor.index == 0 {
+		return p.navigate(p.focus, p.focus.parent(panel.dir))
 	}
-	m.sftpOperationID++
-	ctx, cancel := context.WithCancel(m.sftpContext())
-	m.sftpOperationCancel = cancel
-	m.sftpLoading = true
-	m.sftpLoadingLabel = label
-	return m, m.sftpOperationID, ctx
+	entry, ok := p.selectedEntry()
+	if !ok {
+		return nil
+	}
+	if !entry.IsDir {
+		p.setStatusMsg("Use [v] to preview, [s] to sync")
+		return nil
+	}
+	return p.navigate(p.focus, p.focus.child(panel.dir, entry.Name))
 }
 
-func (m Model) finishSFTPOperation(operationID int) (Model, bool) {
-	if operationID != m.sftpOperationID {
-		return m, false
-	}
-	if m.sftpOperationCancel != nil {
-		m.sftpOperationCancel()
-	}
-	m.sftpOperationCancel = nil
-	m.sftpLoading = false
-	m.sftpLoadingLabel = ""
-	return m, true
-}
-
-func (m Model) openSFTP(snapshot tunnel.Snapshot) (Model, tea.Cmd) {
-	if m.sftpLoading {
-		m.setStatusMsg("SFTP is already opening")
-		return m, nil
-	}
-	m, operationID, operationCtx := m.beginSFTPOperation("Opening SFTP")
-	m.setStatusMsg("Opening SFTP...")
-
-	manager := m.manager
-	return m, func() tea.Msg {
-		result := sftpOpenResultMsg{
-			operationID: operationID,
-			tunnelID:    snapshot.ID,
-			hostLabel:   fmt.Sprintf("%s@%s:%s", snapshot.Endpoint.User, snapshot.Endpoint.Host, snapshot.Endpoint.Port),
-		}
-		if err := operationCtx.Err(); err != nil {
-			result.err = err
-			return result
-		}
-		remote, err := manager.GetSFTPClient(snapshot.ID)
-		if err != nil {
-			result.err = err
-			return result
-		}
-		result.Workspace, result.err = sftp.OpenWorkspace(operationCtx, remote)
-		return result
-	}
-}
-
-func (m Model) handleSFTPOpenResult(msg sftpOpenResultMsg) (Model, tea.Cmd) {
-	var current bool
-	m, current = m.finishSFTPOperation(msg.operationID)
-	if !current {
-		if msg.Client == nil {
-			return m, nil
-		}
-		return m, func() tea.Msg {
-			_ = msg.Client.Close()
-			return nil
-		}
-	}
-	if msg.err != nil {
-		m.err = msg.err
-		return m, nil
-	}
-	m.err = nil
-	m.statusMsg = ""
-	m.sftpClient = msg.Client
-	m.sftpLocalDir = msg.LocalDir
-	m.sftpRemoteDir = msg.RemoteDir
-	m.sftpLocalFiles = msg.LocalFiles
-	m.sftpRemoteFiles = msg.RemoteFiles
-	m.sftpFocus = 0
-	m.sftpCursor = [2]int{}
-	m.sftpScroll = [2]int{}
-	m.sftpTransferring = false
-	m.sftpPreview = ""
-	m.sftpPreviewing = false
-	m.sftpCancel = nil
-	m.sftpTunnelID = msg.tunnelID
-	m.sftpHostLabel = msg.hostLabel
-	m.sftpDirection = ""
-	m.screen = ScreenSFTP
-	return m.normalizeSFTPScroll(), nil
-}
-
-func (m Model) navigateSFTP(focus int, path string) (Model, tea.Cmd) {
-	m, operationID, ctx := m.beginSFTPOperation("Opening directory")
-	client := m.sftpClient
-	return m, func() tea.Msg {
+func (m filePage) navigate(focus fileSide, path string) tea.Cmd {
+	operationID, ctx := m.begin("Opening directory")
+	client := m.client
+	return func() tea.Msg {
 		result := sftpNavigateResultMsg{operationID: operationID, focus: focus, path: path}
 		if err := ctx.Err(); err != nil {
 			result.err = err
 			return result
 		}
-		if focus == 0 {
+		if focus == local {
 			result.files, result.err = sftp.ReadLocalDir(path)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
@@ -137,28 +53,21 @@ func (m Model) navigateSFTP(focus int, path string) (Model, tea.Cmd) {
 	}
 }
 
-func (m Model) handleSFTPNavigateResult(msg sftpNavigateResultMsg) Model {
-	var current bool
-	m, current = m.finishSFTPOperation(msg.operationID)
-	if !current {
-		return m
+func (m filePage) navigated(msg sftpNavigateResultMsg) {
+	if !m.operation.finish(msg.operationID) {
+		return
 	}
 	if msg.err != nil {
+		detail := "Cannot open directory: " + safeInline(msg.err.Error())
 		if errors.Is(msg.err, context.Canceled) {
-			m.setStatusMsg("Operation cancelled")
-		} else {
-			m.setStatusMsg(fmt.Sprintf("Cannot open directory: %v", msg.err))
+			detail = "Operation cancelled"
 		}
-		return m
+		if m.statusConfirm {
+			m.setStatusConfirm(m.statusMsg + "\n" + detail)
+		} else {
+			m.setStatusMsg(detail)
+		}
+		return
 	}
-	if msg.focus == 0 {
-		m.sftpLocalDir = msg.path
-		m.sftpLocalFiles = msg.files
-	} else {
-		m.sftpRemoteDir = msg.path
-		m.sftpRemoteFiles = msg.files
-	}
-	m.sftpCursor[msg.focus] = 0
-	m.sftpScroll[msg.focus] = 0
-	return m.normalizeSFTPScroll()
+	m.panels[msg.focus] = filePanel{dir: msg.path, files: msg.files}
 }

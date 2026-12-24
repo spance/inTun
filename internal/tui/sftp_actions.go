@@ -1,175 +1,88 @@
 package tui
 
 import (
-	"path/filepath"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/spance/intun/internal/sftp"
 )
 
-func (m Model) handleSFTPKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (p filePage) key(msg tea.KeyMsg) (exit bool, cmd tea.Cmd) {
 	keys := defaultSFTPKeyMap
-
-	if m.sftpRenaming {
-		switch msg.String() {
-		case "enter":
-			return m.sftpConfirmRename()
-		case "esc":
-			m.sftpRenaming = false
-			m.sftpRenameInput = ""
-		case "backspace":
-			runes := []rune(m.sftpRenameInput)
-			if len(runes) > 0 {
-				m.sftpRenameInput = string(runes[:len(runes)-1])
-			}
-		default:
-			if text := msg.Key().Text; text != "" {
-				m.sftpRenameInput += text
-			}
-		}
-		return m, nil
-	}
-
-	if plan := m.sftpPendingPlan; plan != nil {
+	defer p.fitPanels()
+	if plan := p.pending; plan != nil {
 		switch {
 		case matchKey(msg, keys.Confirm):
-			m.sftpPendingPlan = nil
-			return m.executeSync(plan.Confirmed())
+			p.pending = nil
+			return false, p.executeSync(plan.Confirmed())
 		case matchKey(msg, keys.Cancel):
-			m.sftpPendingPlan = nil
+			p.pending = nil
 		}
-		return m, nil
+		return false, nil
 	}
-
-	if m.sftpPreviewing {
-		switch {
-		case matchKey(msg, keys.Close):
-			m.sftpPreviewing = false
-			m.sftpPreview = ""
+	switch p.drawer.kind {
+	case renameDrawer:
+		return false, p.renameKey(msg)
+	case previewDrawer:
+		if matchKey(msg, keys.Close) {
+			p.drawer = fileDrawer{}
 		}
-		return m, nil
+		return false, nil
 	}
-
-	if m.sftpLoading && !matchKey(msg, keys.Close) {
-		m.setStatusMsg(m.sftpLoadingLabel + "...")
-		return m, nil
+	if matchKey(msg, keys.Close) {
+		p.statusMsg, p.statusTicks = "", 0
+		return true, closeFileClient(p.detach())
 	}
+	if p.operation.active {
+		p.setStatusMsg(p.loadingLabel + "...")
+		return false, nil
+	}
+	return false, p.browseKey(msg)
+}
 
+func (p filePage) browseKey(msg tea.KeyMsg) tea.Cmd {
+	keys := defaultSFTPKeyMap
 	switch {
-	case matchKey(msg, keys.Close):
-		if m.sftpOperationCancel != nil {
-			m.sftpOperationCancel()
-			m.sftpOperationCancel = nil
+	case matchKey(msg, keys.Switch):
+		if p.focus == local {
+			p.focus = remote
+		} else {
+			p.focus = local
 		}
-		m.sftpOperationID++
-		if m.sftpCancel != nil {
-			m.sftpCancel()
-			m.sftpCancel = nil
-		}
-		m.sftpTransferID++
-		client := m.sftpClient
-		m.sftpClient = nil
-		m.sftpTransferring = false
-		m.sftpLoading = false
-		m.sftpLoadingLabel = ""
-		m.sftpPendingPlan = nil
-		m.screen = ScreenMain
-		if client == nil {
-			return m, nil
-		}
-		return m, func() tea.Msg {
-			_ = client.Close()
+	case matchKey(msg, keys.Up), matchKey(msg, keys.Down), matchKey(msg, keys.PageUp), matchKey(msg, keys.PageDown):
+		panel := p.activePanel()
+		panel.cursor.navigate(msg.String(), len(panel.files)+1, p.layout().listRows)
+	case matchKey(msg, keys.Open):
+		return p.enterDir()
+	case matchKey(msg, keys.Sync), matchKey(msg, keys.SyncDir), matchKey(msg, keys.Preview), matchKey(msg, keys.Rename):
+		if p.transfer.active {
+			p.setStatusMsg("Wait for transfer to complete")
 			return nil
 		}
-	case matchKey(msg, keys.Switch):
-		if m.sftpFocus == 0 {
-			m.sftpFocus = 1
-		} else {
-			m.sftpFocus = 0
+		if matchKey(msg, keys.Preview) {
+			return p.previewFile()
 		}
-	case matchKey(msg, keys.Up):
-		if m.sftpCursor[m.sftpFocus] > 0 {
-			m.sftpCursor[m.sftpFocus]--
-		}
-	case matchKey(msg, keys.Down):
-		files := m.currentSFTPFiles()
-		if m.sftpCursor[m.sftpFocus] < len(files) {
-			m.sftpCursor[m.sftpFocus]++
-		}
-	case matchKey(msg, keys.PageUp):
-		visibleHeight := m.sftpListVisibleItems()
-		cur := &m.sftpCursor[m.sftpFocus]
-		*cur -= visibleHeight
-		if *cur < 0 {
-			*cur = 0
-		}
-	case matchKey(msg, keys.PageDown):
-		files := m.currentSFTPFiles()
-		visibleHeight := m.sftpListVisibleItems()
-		maxCur := len(files)
-		cur := &m.sftpCursor[m.sftpFocus]
-		*cur += visibleHeight
-		if *cur > maxCur {
-			*cur = maxCur
-		}
-	case matchKey(msg, keys.Open):
-		return m.sftpEnterDir()
-	case matchKey(msg, keys.Sync), matchKey(msg, keys.SyncDir):
-		if m.sftpTransferring {
-			m.setStatusMsg("Wait for transfer to complete")
-			return m, nil
-		}
-		return m.startSync(matchKey(msg, keys.SyncDir))
-	case matchKey(msg, keys.Preview):
-		if m.sftpTransferring {
-			m.setStatusMsg("Wait for transfer to complete")
-			return m, nil
-		}
-		return m.sftpPreviewFile()
-	case matchKey(msg, keys.Rename):
-		if !m.sftpTransferring {
-			files := m.currentSFTPFiles()
-			cursor := m.sftpCursor[m.sftpFocus]
-			if cursor == 0 || cursor > len(files) {
-				m.setStatusMsg("No file selected")
-				return m, nil
+		if matchKey(msg, keys.Rename) {
+			if entry, ok := p.selectedEntry(); ok {
+				p.drawer = fileDrawer{kind: renameDrawer, text: entry.Name}
 			}
-			m.sftpRenaming = true
-			m.sftpRenameInput = files[cursor-1].Name
-		} else {
-			m.setStatusMsg("Wait for transfer to complete")
+			return nil
 		}
+		return p.startSync(matchKey(msg, keys.SyncDir))
 	}
-	return m.normalizeSFTPScroll(), nil
+	return nil
 }
 
-func (m Model) sftpEnterDir() (tea.Model, tea.Cmd) {
-	files := m.currentSFTPFiles()
-	cursor := m.sftpCursor[m.sftpFocus]
-	var target string
-
-	if cursor == 0 {
-		if m.sftpFocus == 0 {
-			target = filepath.Dir(m.sftpLocalDir)
-		} else {
-			target = sftp.RemoteDir(m.sftpRemoteDir)
-		}
-	} else {
-		idx := cursor - 1
-		if idx >= len(files) || !files[idx].IsDir {
-			m.setStatusMsg("Use [v] to preview, [s] to sync")
-			return m, nil
-		}
-		if m.sftpFocus == 0 {
-			target = filepath.Join(m.sftpLocalDir, files[idx].Name)
-		} else {
-			target = sftp.JoinRemotePath(m.sftpRemoteDir, files[idx].Name)
-		}
+func (p filePage) renameKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "enter":
+		return p.confirmRename()
+	case "esc":
+		p.drawer = fileDrawer{}
+	case "backspace":
+		_, size := utf8.DecodeLastRuneInString(p.drawer.text)
+		p.drawer.text = p.drawer.text[:len(p.drawer.text)-size]
+	default:
+		p.drawer.text += msg.Key().Text
 	}
-
-	return m.sftpNavigateTo(target)
-}
-
-func (m Model) sftpNavigateTo(path string) (tea.Model, tea.Cmd) {
-	return m.navigateSFTP(m.sftpFocus, path)
+	return nil
 }

@@ -26,12 +26,12 @@ type sftpRefreshResultMsg struct {
 	remoteErr   error
 }
 
-func (m Model) previewSFTPFile(focus int, path string) (Model, tea.Cmd) {
-	m, operationID, ctx := m.beginSFTPOperation("Loading preview")
-	client := m.sftpClient
-	return m, func() tea.Msg {
+func (m filePage) preview(focus fileSide, path string) tea.Cmd {
+	operationID, ctx := m.begin("Loading preview")
+	client := m.client
+	return func() tea.Msg {
 		result := sftpPreviewResultMsg{operationID: operationID}
-		if focus == 0 {
+		if focus == local {
 			if err := ctx.Err(); err != nil {
 				result.err = err
 				return result
@@ -54,31 +54,28 @@ func (m Model) previewSFTPFile(focus int, path string) (Model, tea.Cmd) {
 	}
 }
 
-func (m Model) handleSFTPPreviewResult(msg sftpPreviewResultMsg) Model {
-	var current bool
-	m, current = m.finishSFTPOperation(msg.operationID)
-	if !current {
-		return m
+func (m filePage) previewed(msg sftpPreviewResultMsg) {
+	if !m.operation.finish(msg.operationID) {
+		return
 	}
 	if msg.err != nil {
-		m.sftpPreview = fmt.Sprintf("Error: %v", msg.err)
+		m.drawer.text = fmt.Sprintf("Error: %v", msg.err)
 	} else {
-		m.sftpPreview = msg.content
+		m.drawer.text = msg.content
 	}
-	m.sftpPreviewing = true
-	return m
+	m.drawer.kind = previewDrawer
 }
 
-func (m Model) renameSFTPEntry(focus int, oldPath, newPath string) (Model, tea.Cmd) {
-	m, operationID, ctx := m.beginSFTPOperation("Renaming")
-	client := m.sftpClient
-	return m, func() tea.Msg {
+func (m filePage) rename(focus fileSide, oldPath, newPath string) tea.Cmd {
+	operationID, ctx := m.begin("Renaming")
+	client := m.client
+	return func() tea.Msg {
 		result := sftpRenameResultMsg{operationID: operationID}
 		if err := ctx.Err(); err != nil {
 			result.err = err
 			return result
 		}
-		if focus == 0 {
+		if focus == local {
 			result.err = renameLocalNoReplace(oldPath, newPath)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
@@ -89,25 +86,23 @@ func (m Model) renameSFTPEntry(focus int, oldPath, newPath string) (Model, tea.C
 	}
 }
 
-func (m Model) handleSFTPRenameResult(msg sftpRenameResultMsg) (Model, tea.Cmd) {
-	var current bool
-	m, current = m.finishSFTPOperation(msg.operationID)
-	if !current {
-		return m, nil
+func (m filePage) renamed(msg sftpRenameResultMsg) tea.Cmd {
+	if !m.operation.finish(msg.operationID) {
+		return nil
 	}
 	if msg.err != nil {
 		m.setStatusMsg(fmt.Sprintf("Rename failed: %v", msg.err))
-		return m, nil
+		return nil
 	}
-	return m.refreshSFTPFilesCmd()
+	return m.refresh()
 }
 
-func (m Model) refreshSFTPFilesCmd() (Model, tea.Cmd) {
-	m, operationID, ctx := m.beginSFTPOperation("Refreshing")
-	client := m.sftpClient
-	localDir := m.sftpLocalDir
-	remoteDir := m.sftpRemoteDir
-	return m, func() tea.Msg {
+func (m filePage) refresh() tea.Cmd {
+	operationID, ctx := m.begin("Refreshing")
+	client := m.client
+	localDir := m.panels[local].dir
+	remoteDir := m.panels[remote].dir
+	return func() tea.Msg {
 		result := sftpRefreshResultMsg{operationID: operationID}
 		result.localFiles, result.localErr = sftp.ReadLocalDir(localDir)
 		if client == nil {
@@ -119,17 +114,15 @@ func (m Model) refreshSFTPFilesCmd() (Model, tea.Cmd) {
 	}
 }
 
-func (m Model) handleSFTPRefreshResult(msg sftpRefreshResultMsg) Model {
-	var current bool
-	m, current = m.finishSFTPOperation(msg.operationID)
-	if !current {
-		return m
+func (m filePage) refreshed(msg sftpRefreshResultMsg) {
+	if !m.operation.finish(msg.operationID) {
+		return
 	}
 	if msg.localErr == nil {
-		m.sftpLocalFiles = msg.localFiles
+		m.panels[local].files = msg.localFiles
 	}
 	if msg.remoteErr == nil {
-		m.sftpRemoteFiles = msg.remoteFiles
+		m.panels[remote].files = msg.remoteFiles
 	}
 	if msg.localErr != nil || msg.remoteErr != nil {
 		detail := "Refresh failed"
@@ -144,5 +137,4 @@ func (m Model) handleSFTPRefreshResult(msg sftpRefreshResultMsg) Model {
 		}
 		m.setStatusConfirm(detail)
 	}
-	return m.normalizeSFTPScroll()
 }

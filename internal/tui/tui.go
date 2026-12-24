@@ -35,19 +35,19 @@ type Model struct {
 	create tunnelWizard
 	tunnelListState
 	noticeState
-	auth authModel
-	sftpState
+	auth  authModel
+	files fileBrowser
 	runtimeState
 	componentState
 }
 
-func (m *Model) setStatusMsg(msg string) {
+func (m *noticeState) setStatusMsg(msg string) {
 	m.statusMsg = msg
 	m.statusTicks = 3
 	m.statusConfirm = false
 }
 
-func (m *Model) setStatusConfirm(msg string) {
+func (m *noticeState) setStatusConfirm(msg string) {
 	m.statusMsg = msg
 	m.statusTicks = 0
 	m.statusConfirm = true
@@ -79,6 +79,7 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan sessi
 			cancelCtx:  cancelCtx,
 			cancelFunc: cancelFunc,
 		},
+		files:          newFileBrowser(),
 		componentState: newComponentState(),
 	}
 }
@@ -93,17 +94,11 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Close() error {
-	if m.sftpOperationCancel != nil {
-		m.sftpOperationCancel()
-	}
-	if m.sftpCancel != nil {
-		m.sftpCancel()
-	}
 	if m.cancelFunc != nil {
 		m.cancelFunc()
 	}
-	if m.sftpClient != nil {
-		return m.sftpClient.Close()
+	if client := m.files.detach(); client != nil {
+		return client.Close()
 	}
 	return nil
 }

@@ -19,6 +19,21 @@ import (
 
 var ansiRegex = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
+func TestTruncateMiddleKeepsTailWithinBudget(t *testing.T) {
+	for _, tc := range []struct{ text, tail string }{
+		{"/long/path/to/document.txt", ".txt"},
+		{"127.0.0.1:9090 -> REMOTE 127.0.0.1:22", ":22"},
+		{"目录/内部/测试报告.txt", ".txt"},
+	} {
+		for width := 11; width <= lipgloss.Width(tc.text); width++ {
+			got := truncateMiddle(tc.text, width)
+			if !strings.HasSuffix(got, tc.tail) || lipgloss.Width(got) > width {
+				t.Errorf("truncateMiddle(%q, %d) = %q", tc.text, width, got)
+			}
+		}
+	}
+}
+
 func stripANSI(s string) string {
 	return ansiRegex.ReplaceAllString(s, "")
 }
@@ -734,8 +749,8 @@ func TestViewStatusMessage(t *testing.T) {
 func TestViewSFTPShortcuts(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenSFTP
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "test.txt", IsDir: false}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "remote.txt", IsDir: false}}
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "test.txt", IsDir: false}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt", IsDir: false}}
 	output := m.View().Content
 	clean := stripANSI(output)
 	for _, s := range []string{"Open", "Sync", "Sync Dir", "Rename", "Preview", "Close"} {
@@ -748,8 +763,8 @@ func TestViewSFTPShortcuts(t *testing.T) {
 func TestViewSFTPNoTabBar(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenSFTP
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "test.txt", IsDir: false}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "remote.txt", IsDir: false}}
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "test.txt", IsDir: false}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt", IsDir: false}}
 
 	clean := stripANSI(m.View().Content)
 	lines := strings.Split(clean, "\n")
@@ -767,7 +782,7 @@ func TestViewSFTPNoTabBar(t *testing.T) {
 func TestViewSFTPTopBarKeepsSingleModeTag(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenSFTP
-	m.sftpHostLabel = "user@example.com:22"
+	m.files.hostLabel = "user@example.com:22"
 
 	firstLine := strings.Split(stripANSI(m.View().Content), "\n")[0]
 	if strings.Count(firstLine, "SFTP") != 1 {
@@ -780,10 +795,10 @@ func TestViewSFTPTopBarKeepsSingleModeTag(t *testing.T) {
 
 func TestRenderSFTPPanelSplitsTitleAndPath(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.sftpLocalDir = "/path/to/intun"
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "file.txt", Size: 1024}}
+	m.files.panels[local].dir = "/path/to/intun"
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt", Size: 1024}}
 
-	clean := stripANSI(m.renderSFTPPanel("LOCAL", m.sftpLocalDir, m.sftpLocalFiles, 0, 48, 12, true))
+	clean := stripANSI(m.filePage().renderPanel(local, 48, 12))
 	lines := strings.Split(clean, "\n")
 
 	labelLine := -1
@@ -811,9 +826,7 @@ func TestRenderSFTPPanelSplitsTitleAndPath(t *testing.T) {
 }
 
 func TestRenderSFTPEntryLineUsesSubtleCursorAndParentPath(t *testing.T) {
-	m := newTestModelWithTunnel()
-
-	clean := stripANSI(m.renderSFTPEntryLine(nil, 0, 0, 40, true))
+	clean := stripANSI(renderSFTPEntryLine(nil, 0, 0, 40, true))
 	if !strings.Contains(clean, "› ../") {
 		t.Fatalf("parent entry should use subtle cursor and ../ label, got %q", clean)
 	}
@@ -826,21 +839,20 @@ func TestRenderSFTPEntryLineUsesSubtleCursorAndParentPath(t *testing.T) {
 }
 
 func TestRenderSFTPEntryLineShowsColumnsAndFileKinds(t *testing.T) {
-	m := newTestModelWithTunnel()
 	modTime := time.Date(2026, 6, 25, 23, 9, 0, 0, time.UTC)
 	files := []sftp.FileEntry{
 		{Name: "config", IsDir: true, Mode: os.ModeDir | 0755, ModTime: modTime},
 		{Name: "current", Mode: os.ModeSymlink | 0777, ModTime: modTime},
 	}
 
-	dirLine := stripANSI(m.renderSFTPEntryLine(files, 1, 0, 72, true))
+	dirLine := stripANSI(renderSFTPEntryLine(files, 1, 0, 72, true))
 	if !strings.Contains(dirLine, "config/") ||
 		!strings.Contains(dirLine, "drwxr-xr-x") ||
 		!strings.Contains(dirLine, "DIR") ||
 		!strings.Contains(dirLine, "06-25 23:09") {
 		t.Fatalf("directory line should show name, type and modified column: %q", dirLine)
 	}
-	linkLine := stripANSI(m.renderSFTPEntryLine(files, 2, 0, 72, true))
+	linkLine := stripANSI(renderSFTPEntryLine(files, 2, 0, 72, true))
 	if !strings.Contains(linkLine, "current") || !strings.Contains(linkLine, "Lrwxrwxrwx") || !strings.Contains(linkLine, "LINK") {
 		t.Fatalf("symlink line should show link type token: %q", linkLine)
 	}
@@ -852,10 +864,12 @@ func TestRenderSFTPPanelShowsInternalScrollMarker(t *testing.T) {
 	for i := range files {
 		files[i] = sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i), Size: int64(i + 1), Mode: 0644}
 	}
-	m.sftpScroll[0] = 6
-	m.sftpCursor[0] = 7
+	m.files.panels[local].cursor.offset = 6
+	m.files.panels[local].cursor.index = 7
 
-	clean := stripANSI(m.renderSFTPPanel("LOCAL", "/tmp", files, 0, 52, 10, true))
+	m.files.panels[local].files = files
+	m.files.panels[local].dir = "/tmp"
+	clean := stripANSI(m.filePage().renderPanel(local, 52, 10))
 	if !strings.Contains(clean, "┃") {
 		t.Fatalf("long SFTP panel should render an internal scroll marker:\n%s", clean)
 	}
@@ -868,12 +882,12 @@ func TestRenderSFTPPanelShowsInternalScrollMarker(t *testing.T) {
 
 func TestRenderSFTPSelectedDetailShowsFocusedEntry(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.sftpFocus = 1
-	m.sftpRemoteDir = "/home/example"
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "remote.txt", Size: 2048, Mode: 0644}}
-	m.sftpCursor[1] = 1
+	m.files.focus = 1
+	m.files.panels[remote].dir = "/home/example"
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt", Size: 2048, Mode: 0644}}
+	m.files.panels[remote].cursor.index = 1
 
-	clean := stripANSI(m.renderSFTPSelectedDetail(90))
+	clean := stripANSI(m.filePage().renderSFTPSelectedDetail(90))
 	for _, want := range []string{"REMOTE", "selected", "remote.txt", "file", "-rw-r--r--", "2.00 KB"} {
 		if !strings.Contains(clean, want) {
 			t.Fatalf("selected detail missing %q: %q", want, clean)
@@ -926,8 +940,8 @@ func TestRenderMainShortcutsFollowSelectedTunnelState(t *testing.T) {
 func TestViewSFTPStatusUsesModalMask(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenSFTP
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "panel-local.bin", IsDir: false}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "panel-remote.bin", IsDir: false}}
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "panel-local.bin", IsDir: false}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "panel-remote.bin", IsDir: false}}
 	m.statusMsg = "SFTP upload complete\nFROM: /local/test.txt\nTO: /remote/test.txt"
 	m.statusConfirm = true
 
@@ -962,10 +976,10 @@ func TestQuitConfirmWithRunningTunnel(t *testing.T) {
 func TestViewSFTPRenameInput(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenSFTP
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "old.txt", IsDir: false}}
-	m.sftpRemoteFiles = []sftp.FileEntry{}
-	m.sftpRenaming = true
-	m.sftpRenameInput = "new.txt"
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "old.txt", IsDir: false}}
+	m.files.panels[remote].files = []sftp.FileEntry{}
+	m.files.drawer.kind = renameDrawer
+	m.files.drawer.text = "new.txt"
 	output := m.View().Content
 	clean := stripANSI(output)
 	if !strings.Contains(clean, "Rename: new.txt_") {
@@ -977,9 +991,8 @@ func TestViewSFTPRenameInput(t *testing.T) {
 }
 
 func TestRenderSFTPEntryLineFitsWidthWithLargeSize(t *testing.T) {
-	m := newTestModelWithTunnel()
 	width := 24
-	line := m.renderSFTPEntryLine(
+	line := renderSFTPEntryLine(
 		[]sftp.FileEntry{{Name: "very-long-file-name-that-needs-truncation.bin", Size: 123456789}},
 		1,
 		1,
@@ -998,11 +1011,11 @@ func TestRenderSFTPEntryLineFitsWidthWithLargeSize(t *testing.T) {
 
 func TestRenderSFTPProgressClampsPercent(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.sftpDirection = "↑"
-	m.sftpProgress = sftp.NewProgressInfo("file.txt", 10)
-	m.sftpProgress.Update(20, 10, "file.txt")
+	m.files.transfer.direction = "↑"
+	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 10)
+	m.files.transfer.progress.Update(20, 10, "file.txt")
 
-	clean := stripANSI(m.renderSFTPProgress(20))
+	clean := stripANSI(m.filePage().renderSFTPProgress(20))
 	if !strings.Contains(clean, "100%") {
 		t.Fatalf("progress should clamp over-complete transfer to 100%%, got %q", clean)
 	}
@@ -1010,13 +1023,13 @@ func TestRenderSFTPProgressClampsPercent(t *testing.T) {
 
 func TestRenderSFTPProgressFitsNarrowWidthWithLongSpeed(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.sftpDirection = "↓"
-	m.sftpProgress = sftp.NewProgressInfo("very-long-file-name-that-needs-middle-truncation.tar.gz", 100)
-	m.sftpProgress.Update(50, 100, "very-long-file-name-that-needs-middle-truncation.tar.gz")
-	m.sftpProgress.SetSpeed(123456789)
+	m.files.transfer.direction = "↓"
+	m.files.transfer.progress = sftp.NewProgressInfo("very-long-file-name-that-needs-middle-truncation.tar.gz", 100)
+	m.files.transfer.progress.Update(50, 100, "very-long-file-name-that-needs-middle-truncation.tar.gz")
+	m.files.transfer.progress.SetSpeed(123456789)
 
 	const width = 20
-	clean := stripANSI(m.renderSFTPProgress(width))
+	clean := stripANSI(m.filePage().renderSFTPProgress(width))
 	for _, line := range strings.Split(clean, "\n") {
 		if got := lipgloss.Width(line); got > width {
 			t.Fatalf("progress line width = %d, want <= %d: %q", got, width, line)
@@ -1029,10 +1042,10 @@ func TestViewSFTPLayoutFitsNarrowWidth(t *testing.T) {
 	m.screen = ScreenSFTP
 	m.width = 80
 	m.height = 20
-	m.sftpLocalDir = "/path/to/a-very-long-local-directory-name"
-	m.sftpRemoteDir = "/home/example/a-very-long-remote-directory-name"
-	m.sftpLocalFiles = []sftp.FileEntry{{Name: "very-long-local-file-name-that-needs-truncation.bin", Size: 987654321}}
-	m.sftpRemoteFiles = []sftp.FileEntry{{Name: "very-long-remote-file-name-that-needs-truncation.bin", Size: 123456789}}
+	m.files.panels[local].dir = "/path/to/a-very-long-local-directory-name"
+	m.files.panels[remote].dir = "/home/example/a-very-long-remote-directory-name"
+	m.files.panels[local].files = []sftp.FileEntry{{Name: "very-long-local-file-name-that-needs-truncation.bin", Size: 987654321}}
+	m.files.panels[remote].files = []sftp.FileEntry{{Name: "very-long-remote-file-name-that-needs-truncation.bin", Size: 123456789}}
 
 	clean := stripANSI(m.View().Content)
 	for _, line := range strings.Split(clean, "\n") {

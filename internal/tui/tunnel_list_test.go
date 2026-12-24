@@ -72,13 +72,13 @@ func TestTunnelShortcutsUseFrameEvenWhenStatusChanges(t *testing.T) {
 func TestLoadingSpinnerStopsWhenDrawerIsHidden(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
-	if cmd := m.startSpinner(); cmd != nil {
+	if cmd := m.filePage().tick(m.filePageVisible()); cmd != nil {
 		t.Fatal("idle spinner scheduled")
 	}
 	m.screen = ScreenSFTP
-	m.sftpLoading = true
-	start := m.startSpinner()
-	if start == nil || m.startSpinner() != nil {
+	m.files.operation.active = true
+	start := m.filePage().tick(m.filePageVisible())
+	if start == nil || m.filePage().tick(m.filePageVisible()) != nil {
 		t.Fatal("spinner was not scheduled exactly once")
 	}
 	updated, next := m.Update(start())
@@ -86,9 +86,9 @@ func TestLoadingSpinnerStopsWhenDrawerIsHidden(t *testing.T) {
 		t.Fatal("loading spinner did not animate")
 	}
 	m = updated.(Model)
-	m.sftpLoading = false
-	updated, next = m.Update(m.spinner.Tick())
-	if next != nil || updated.(Model).spinnerActive {
+	m.files.operation.active = false
+	updated, next = m.Update(m.files.spinner.Tick())
+	if next != nil || updated.(Model).files.spinning {
 		t.Fatal("hidden spinner kept scheduling frames")
 	}
 }

@@ -38,7 +38,14 @@ func truncateMiddle(s string, max int) string {
 	}
 	left := (max - 3) / 2
 	right := max - 3 - left
-	return ansi.CutWc(s, 0, left) + "..." + ansi.CutWc(s, width-right, width)
+	head := ansi.TruncateWc(s, left, "")
+	tail := ansi.TruncateLeftWc(s, width-right, "")
+	// Truncating from the left can retain a wide character crossing the boundary.
+	if ansi.StringWidthWc(tail) > right {
+		first, _ := ansi.FirstGraphemeCluster(tail, ansi.WcWidth)
+		tail = tail[len(first):]
+	}
+	return head + "..." + tail
 }
 
 func renderWidth(width int) int {

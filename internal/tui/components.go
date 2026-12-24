@@ -2,7 +2,6 @@ package tui
 
 import (
 	"charm.land/bubbles/v2/help"
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -48,33 +47,14 @@ func newComponentState() componentState {
 	tunnelViewport.FillHeight = false
 	tunnelViewport.MouseWheelEnabled = true
 	return componentState{
-		spinner: spinner.New(
-			spinner.WithSpinner(spinner.MiniDot),
-			spinner.WithStyle(lipgloss.NewStyle().Foreground(colorAccent)),
-		),
 		tunnelViewport: tunnelViewport,
 		help:           helpModel,
 	}
 }
 
-func (m Model) resizeComponents(width, height int) Model {
+func (m *Model) resizeComponents(width, height int) {
 	m.create.resize(width, height)
 	m.help.SetWidth(max(1, width-2))
 	m.tunnelViewport.SetWidth(max(1, width-2))
 	m.tunnelViewport.SetHeight(max(4, height-10))
-	return m
-}
-
-// Only animate the SFTP loading drawer. The regular UI tick starts the
-// animation for operations that last long enough to need feedback.
-func (m *Model) startSpinner() tea.Cmd {
-	if m.spinnerActive || !m.spinnerVisible() {
-		return nil
-	}
-	m.spinnerActive = true
-	return m.spinner.Tick
-}
-
-func (m Model) spinnerVisible() bool {
-	return m.screen == ScreenSFTP && m.sftpLoading && m.auth.current == nil && !m.confirmQuit && m.statusMsg == ""
 }

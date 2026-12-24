@@ -8,6 +8,12 @@ import (
 
 func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if m.files.operation.active {
+		switch key {
+		case "esc", "c", "s", "d", "r", "y", "up", "down", "j", "k":
+			m.filePage().cancelOpen()
+		}
+	}
 	switch key {
 	case "c":
 		cmd := m.applyWizard(m.create.begin())
@@ -58,7 +64,8 @@ func (m Model) applyTunnelAction(key string, current tunnel.Snapshot) (tea.Model
 		}
 	case "f":
 		if current.Status == tunnel.StatusRunning {
-			return m.openSFTP(current)
+			cmd := m.filePage().open(current, m.manager.GetSFTPClient)
+			return m, cmd
 		}
 		m.setStatusMsg("Tunnel must be running to use SFTP")
 	}

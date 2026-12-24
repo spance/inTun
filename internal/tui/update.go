@@ -20,23 +20,11 @@ func checkTerminalSize() tea.Msg {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		m = m.resizeComponents(msg.Width, msg.Height)
-		if m.screen == ScreenSFTP {
-			m = m.normalizeSFTPScroll()
-		}
-		return m, nil
+		m.resize(msg.Width, msg.Height)
 	case sizeMsg:
-		if msg.width != m.width || msg.height != m.height {
-			m.width = msg.width
-			m.height = msg.height
-			m = m.resizeComponents(msg.width, msg.height)
-			if m.screen == ScreenSFTP {
-				m = m.normalizeSFTPScroll()
-			}
+		if m.width != msg.width || m.height != msg.height {
+			m.resize(msg.width, msg.height)
 		}
-		return m, nil
 	case tea.KeyMsg:
 		return m.handleKeyPress(msg)
 	case tea.PasteMsg:
@@ -51,12 +39,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case spinner.TickMsg:
-		if !m.spinnerVisible() {
-			m.spinnerActive = false
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
+		cmd := m.filePage().spin(msg, m.filePageVisible())
 		return m, cmd
 	case tickMsg:
 		m.sampleTunnelTraffic()
@@ -66,12 +49,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusMsg = ""
 			}
 		}
-		if m.sftpTransferring && m.sftpProgress != nil {
-			snapshot := m.sftpProgress.Snapshot()
-			m.sftpProgress.SetSpeed((snapshot.Done - m.sftpPrevDone) * 2)
-			m.sftpPrevDone = snapshot.Done
-		}
-		spin := m.startSpinner()
+		spin := m.filePage().tick(m.filePageVisible())
 		return m, tea.Batch(
 			spin,
 			tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
@@ -86,20 +64,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.auth.dismiss(m.cancelCtx, msg.response)
 		return m, cmd
 	case sftpOpenResultMsg:
-		return m.handleSFTPOpenResult(msg)
-	case sftpNavigateResultMsg:
-		return m.handleSFTPNavigateResult(msg), nil
-	case sftpPreviewResultMsg:
-		return m.handleSFTPPreviewResult(msg), nil
-	case sftpRenameResultMsg:
-		return m.handleSFTPRenameResult(msg)
-	case sftpRefreshResultMsg:
-		return m.handleSFTPRefreshResult(msg), nil
-	case sftpPlanResultMsg:
-		return m.handleSFTPPlanResult(msg)
-	case sftpTransferResult:
-		return m.handleSFTPTransferResult(msg)
+		if m.screen != ScreenMain {
+			if msg.Client != m.files.client {
+				return m, closeFileClient(msg.Client)
+			}
+			return m, nil
+		}
+		opened, cmd := m.filePage().opened(msg)
+		if opened {
+			m.screen = ScreenSFTP
+		}
+		return m, cmd
+	default:
+		if m.screen == ScreenSFTP {
+			cmd := m.filePage().update(msg)
+			return m, cmd
+		}
 	}
-
 	return m, nil
+}
+
+func (m *Model) resize(width, height int) {
+	m.width, m.height = width, height
+	m.resizeComponents(width, height)
+	if m.screen == ScreenSFTP {
+		m.filePage().fitPanels()
+	}
+}
+
+func (m *Model) filePageVisible() bool {
+	return m.screen == ScreenSFTP && m.auth.current == nil && !m.confirmQuit && m.statusMsg == ""
 }

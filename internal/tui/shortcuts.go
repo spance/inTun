@@ -44,11 +44,13 @@ func (m Model) renderShortcuts(frame tunnelFrame) string {
 			{"Esc", "Back"},
 		}
 	case ScreenSFTP:
-		if m.sftpPreviewing {
+		if m.files.drawer.kind == renameDrawer {
+			items = []shortcutCommand{{"Enter", "Confirm"}, {"Esc", "Cancel"}}
+		} else if m.files.drawer.kind == previewDrawer {
 			items = []shortcutCommand{
 				{"Esc", "Close Preview"},
 			}
-		} else if m.sftpTransferring {
+		} else if m.files.transfer.active {
 			items = []shortcutCommand{
 				{"Tab", "Switch"},
 				{"↑↓", "Navigate"},
@@ -79,9 +81,7 @@ func (m Model) renderShortcuts(frame tunnelFrame) string {
 	helpModel := m.help
 	helpModel.SetWidth(max(1, width-2))
 	body := helpModel.ShortHelpView(bindings)
-	if lipgloss.Width(body) > width {
-		body = truncateANSI(body, width)
-	}
+	body = truncateANSI(body, width-2)
 	return commandBarStyle.Width(width).Render(lipgloss.PlaceHorizontal(width-2, lipgloss.Center, body))
 }
 
