@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,58 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/sftp"
 )
+
+func TestSFTPContextAndPreviewHeightFallbacks(t *testing.T) {
+	m := Model{}
+	if m.filePage().ctx == nil {
+		t.Fatal("sftpContext should return a background context when cancelCtx is nil")
+	}
+	m.height = 8
+	if got := m.filePage().previewHeight(); got != 4 {
+		t.Fatalf("small preview height = %d, want 4", got)
+	}
+	m.height = 80
+	if got := m.filePage().previewHeight(); got != 8 {
+		t.Fatalf("large preview height = %d, want 8", got)
+	}
+}
+
+func TestSFTPScrollStateTracksCursor(t *testing.T) {
+	m := newTestModel(nil)
+	m.screen = ScreenSFTP
+	m.height = 18
+	for i := 0; i < 30; i++ {
+		m.files.panels[local].files = append(m.files.panels[local].files, sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i)})
+	}
+
+	for i := 0; i < 15; i++ {
+		m = updateModel(m, keyDown())
+	}
+
+	visible := m.filePage().layout().listRows
+	if m.files.panels[local].cursor.offset == 0 {
+		t.Fatal("scroll should advance when cursor moves below the visible list")
+	}
+	if m.files.panels[local].cursor.index < m.files.panels[local].cursor.offset || m.files.panels[local].cursor.index >= m.files.panels[local].cursor.offset+visible {
+		t.Fatalf("cursor %d should be visible in scroll window [%d,%d)", m.files.panels[local].cursor.index, m.files.panels[local].cursor.offset, m.files.panels[local].cursor.offset+visible)
+	}
+}
+
+func TestSFTPPanelHeightMatchesVisibleRows(t *testing.T) {
+	m := newTestModel(nil)
+	m.screen = ScreenSFTP
+	m.height = 24
+
+	for _, transferring := range []bool{false, true} {
+		m.files.transfer.active = transferring
+		p := m.filePage()
+		rows := p.layout().listRows
+		view := p.renderPanel(local, 52, rows+sftpPanelRowsAroundList)
+		if got := strings.Count(view, "\n") + 1 - sftpPanelRowsAroundList; got != rows {
+			t.Fatalf("panel list rows = %d, want %d (transfer=%v)", got, rows, transferring)
+		}
+	}
+}
 
 func TestLeavingMainCancelsOpeningAndClosesLateClient(t *testing.T) {
 	m := newTestModel([]config.Host{{Name: "test"}})

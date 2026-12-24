@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,7 +9,137 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/tunnel"
 )
+
+func TestHostSelectScrollsLongList(t *testing.T) {
+	hosts := make([]config.Host, 40)
+	for i := range hosts {
+		hosts[i] = config.Host{
+			Name:     fmt.Sprintf("host-%02d", i),
+			Hostname: fmt.Sprintf("host-%02d.example.com", i),
+			User:     "user",
+			Port:     "22",
+		}
+	}
+	m := newTestModel(hosts)
+	m.width = 100
+	m.height = 20
+	m.screen = ScreenSelectHost
+
+	visible := hostSelectVisibleItems(m.height)
+	if visible >= len(hosts) {
+		t.Fatalf("visible items = %d, want fewer than host count", visible)
+	}
+
+	m = updateModel(m, keyPgDown())
+	if m.create.picker.cursor.index != visible {
+		t.Fatalf("hostCursor = %d, want %d after PgDown", m.create.picker.cursor.index, visible)
+	}
+	if m.create.picker.cursor.offset == 0 {
+		t.Fatal("hostScroll should move after PgDown")
+	}
+
+	clean := stripANSI(m.create.picker.view(m.width, m.height))
+	if !strings.Contains(clean, fmt.Sprintf("%d-", m.create.picker.cursor.offset+1)) {
+		t.Fatalf("host list should render scroll range, got:\n%s", clean)
+	}
+
+	m = updateModel(m, keyPgUp())
+	if m.create.picker.cursor.index != 0 {
+		t.Fatalf("hostCursor = %d, want 0 after PgUp", m.create.picker.cursor.index)
+	}
+}
+
+func TestModelNoHostsOpensManualConnection(t *testing.T) {
+	m := newTestModel([]config.Host{})
+	m.width = 100
+	m.height = 30
+
+	m = updateModel(m, keyMsg("c"))
+	if m.err != nil || m.screen != ScreenInputHost || !m.create.picker.manual.Focused() {
+		t.Fatalf("'c' with no hosts should open manual input, screen=%v err=%v focused=%v", m.screen, m.err, m.create.picker.manual.Focused())
+	}
+}
+
+func TestSelectedHostProfile(t *testing.T) {
+	m := newTestModel(nil)
+	m.create.form.host = config.Host{
+		Hostname:     "example.com",
+		Port:         "2222",
+		User:         "alice",
+		IdentityFile: "~/.ssh/custom",
+	}
+
+	cfg := m.create.form.host.SSHConfig()
+	if cfg.Host != "example.com" || cfg.Port != "2222" || cfg.User != "alice" || cfg.IdentityFile != "~/.ssh/custom" {
+		t.Fatalf("buildSSHConfig = %#v", cfg)
+	}
+}
+
+func TestViewPortInputScreen(t *testing.T) {
+	m := newTestModelWithTunnel()
+	m.screen = ScreenInputPort
+	m.create.form.input = "808"
+
+	output := m.View().Content
+	clean := stripANSI(output)
+
+	if !strings.Contains(clean, "Port") {
+		t.Error("Port input screen should show 'Port'")
+	}
+	if !strings.Contains(clean, "808") {
+		t.Error("Port input screen should show current input")
+	}
+}
+
+func TestViewHostSelectScreen(t *testing.T) {
+	hosts := []config.Host{
+		{Name: "host1", Hostname: "host1.com", User: "user1"},
+		{Name: "host2", Hostname: "host2.com", User: "user2"},
+	}
+	m := NewModel(hosts, tunnel.NewManager(tunnel.Dependencies{}), make(session.Prompts, 10), "v1.0.0")
+	m.width = 100
+	m.height = 30
+	m.screen = ScreenSelectHost
+
+	output := m.View().Content
+	clean := stripANSI(output)
+
+	if !strings.Contains(clean, "Select Host") {
+		t.Error("Host select screen should show 'Select Host'")
+	}
+	if !strings.Contains(clean, "host1") {
+		t.Error("Host select screen should show host name")
+	}
+}
+
+func TestViewTypeSelectScreen(t *testing.T) {
+	m := newTestModelWithTunnel()
+	m.screen = ScreenSelectType
+
+	output := m.View().Content
+	clean := stripANSI(output)
+
+	if !strings.Contains(clean, "Select Tunnel Type") {
+		t.Error("Type select screen should show title")
+	}
+	if !strings.Contains(clean, "Local") {
+		t.Error("Type select screen should show Local option")
+	}
+	if !strings.Contains(clean, "Remote") {
+		t.Error("Type select screen should show Remote option")
+	}
+	if !strings.Contains(clean, "Dynamic") {
+		t.Error("Type select screen should show Dynamic option")
+	}
+	if !strings.Contains(clean, "Local UDP") {
+		t.Error("Type select screen should show Local UDP option")
+	}
+	if !strings.Contains(clean, "Remote UDP") {
+		t.Error("Type select screen should show Remote UDP option")
+	}
+}
 
 func TestHostFilterOwnsPrintableNavigationKeysAndPaste(t *testing.T) {
 	hosts := []config.Host{{Name: "jump"}, {Name: "jump-kit"}, {Name: "another"}}
