@@ -52,12 +52,12 @@ func TestHostFilterAndManualHostFlow(t *testing.T) {
 	m.screen = ScreenSelectHost
 	m = updateModel(m, keyMsg("/"))
 	m = updateModel(m, keyMsg("production"))
-	filtered := m.filteredHosts()
+	filtered := m.create.picker.matches
 	if len(filtered) != 1 || filtered[0].Name != "prod-api" {
 		t.Fatalf("filtered hosts = %#v", filtered)
 	}
 	m = updateModel(m, keyEsc())
-	if m.hostFiltering || m.hostFilter.Value() != "" {
+	if m.create.picker.filtering || m.create.picker.filter.Value() != "" {
 		t.Fatal("Esc should clear host filtering")
 	}
 
@@ -65,8 +65,8 @@ func TestHostFilterAndManualHostFlow(t *testing.T) {
 	empty = updateModel(empty, keyMsg("c"))
 	empty = updateModel(empty, keyMsg("alice@example.com:2222"))
 	empty = updateModel(empty, keyEnter())
-	if empty.screen != ScreenSelectType || empty.selectedHost.User != "alice" || empty.selectedHost.Port != "2222" {
-		t.Fatalf("manual host state = screen:%v host:%#v", empty.screen, empty.selectedHost)
+	if empty.screen != ScreenSelectType || empty.create.form.host.User != "alice" || empty.create.form.host.Port != "2222" {
+		t.Fatalf("manual host state = screen:%v host:%#v", empty.screen, empty.create.form.host)
 	}
 }
 

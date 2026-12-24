@@ -184,21 +184,21 @@ func TestHostSelectScrollsLongList(t *testing.T) {
 	}
 
 	m = updateModel(m, keyPgDown())
-	if m.hostCursor != visible {
-		t.Fatalf("hostCursor = %d, want %d after PgDown", m.hostCursor, visible)
+	if m.create.picker.cursor.index != visible {
+		t.Fatalf("hostCursor = %d, want %d after PgDown", m.create.picker.cursor.index, visible)
 	}
-	if m.hostScroll == 0 {
+	if m.create.picker.cursor.offset == 0 {
 		t.Fatal("hostScroll should move after PgDown")
 	}
 
-	clean := stripANSI(m.renderHostSelect())
-	if !strings.Contains(clean, fmt.Sprintf("%d-", m.hostScroll+1)) {
+	clean := stripANSI(m.create.picker.view(m.width, m.height))
+	if !strings.Contains(clean, fmt.Sprintf("%d-", m.create.picker.cursor.offset+1)) {
 		t.Fatalf("host list should render scroll range, got:\n%s", clean)
 	}
 
 	m = updateModel(m, keyPgUp())
-	if m.hostCursor != 0 {
-		t.Fatalf("hostCursor = %d, want 0 after PgUp", m.hostCursor)
+	if m.create.picker.cursor.index != 0 {
+		t.Fatalf("hostCursor = %d, want 0 after PgUp", m.create.picker.cursor.index)
 	}
 }
 
@@ -217,13 +217,13 @@ func TestModelPortInput(t *testing.T) {
 	m = updateModel(m, keyMsg("8"))
 	m = updateModel(m, keyMsg("0"))
 
-	if m.portInput != "8080" {
-		t.Errorf("portInput = %q, want %q", m.portInput, "8080")
+	if m.create.form.input != "8080" {
+		t.Errorf("portInput = %q, want %q", m.create.form.input, "8080")
 	}
 
 	m = updateModel(m, keyBackspace())
-	if m.portInput != "808" {
-		t.Errorf("after backspace, portInput = %q, want %q", m.portInput, "808")
+	if m.create.form.input != "808" {
+		t.Errorf("after backspace, portInput = %q, want %q", m.create.form.input, "808")
 	}
 }
 
@@ -238,14 +238,14 @@ func TestModelPortInputPasteAddress(t *testing.T) {
 	m = updateModel(m, keyEnter())
 
 	m = updateModel(m, keyMsg("127.0.0.1:5555"))
-	if m.portInput != "127.0.0.1:5555" {
-		t.Fatalf("local listen paste portInput = %q, want %q", m.portInput, "127.0.0.1:5555")
+	if m.create.form.input != "127.0.0.1:5555" {
+		t.Fatalf("local listen paste portInput = %q, want %q", m.create.form.input, "127.0.0.1:5555")
 	}
 
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyMsg("192.0.2.15:5551"))
-	if m.portInput != "192.0.2.15:5551" {
-		t.Fatalf("remote target paste portInput = %q, want %q", m.portInput, "192.0.2.15:5551")
+	if m.create.form.input != "192.0.2.15:5551" {
+		t.Fatalf("remote target paste portInput = %q, want %q", m.create.form.input, "192.0.2.15:5551")
 	}
 }
 
@@ -264,8 +264,8 @@ func TestModelDynamicPortInputPasteFiltersAddress(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyMsg("127.0.0.1:1080"))
 
-	if m.portInput != "1270011080" {
-		t.Fatalf("dynamic paste portInput = %q, want only digits", m.portInput)
+	if m.create.form.input != "1270011080" {
+		t.Fatalf("dynamic paste portInput = %q, want only digits", m.create.form.input)
 	}
 }
 
@@ -305,8 +305,8 @@ func TestModelDynamicTunnelPortInput(t *testing.T) {
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.selectedType != session.Dynamic {
-		t.Errorf("selectedType = %v, want %v", m.selectedType, session.Dynamic)
+	if m.create.form.spec.Type != session.Dynamic {
+		t.Errorf("selectedType = %v, want %v", m.create.form.spec.Type, session.Dynamic)
 	}
 
 	m = updateModel(m, keyMsg("1"))
@@ -314,8 +314,8 @@ func TestModelDynamicTunnelPortInput(t *testing.T) {
 	m = updateModel(m, keyMsg("8"))
 	m = updateModel(m, keyMsg("0"))
 
-	if m.portInput != "1080" {
-		t.Errorf("portInput = %q, want %q", m.portInput, "1080")
+	if m.create.form.input != "1080" {
+		t.Errorf("portInput = %q, want %q", m.create.form.input, "1080")
 	}
 }
 
@@ -329,8 +329,8 @@ func TestModelCreatesLocalUDPTunnel(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyDown())
 	m = updateModel(m, keyEnter())
-	if m.selectedType != session.Local || m.selectedProtocol != session.UDP {
-		t.Fatalf("selection = %s/%s, want Local/UDP", m.selectedType, m.selectedProtocol)
+	if m.create.form.spec.Type != session.Local || m.create.form.spec.Protocol != session.UDP {
+		t.Fatalf("selection = %s/%s, want Local/UDP", m.create.form.spec.Type, m.create.form.spec.Protocol)
 	}
 	m = updateModel(m, keyMsg("5353"))
 	m = updateModel(m, keyEnter())
@@ -358,8 +358,8 @@ func TestModelCreatesRemoteUDPTunnel(t *testing.T) {
 		m = updateModel(m, keyDown())
 	}
 	m = updateModel(m, keyEnter())
-	if m.selectedType != session.Remote || m.selectedProtocol != session.UDP {
-		t.Fatalf("selection = %s/%s, want Remote/UDP", m.selectedType, m.selectedProtocol)
+	if m.create.form.spec.Type != session.Remote || m.create.form.spec.Protocol != session.UDP {
+		t.Fatalf("selection = %s/%s, want Remote/UDP", m.create.form.spec.Type, m.create.form.spec.Protocol)
 	}
 	m = updateModel(m, keyMsg("53"))
 	m = updateModel(m, keyEnter())
@@ -393,7 +393,7 @@ func TestModelConfirmsNonLoopbackRemoteUDPBind(t *testing.T) {
 	m = updateModel(m, keyMsg("0.0.0.0:5353"))
 	m = updateModel(m, keyEnter())
 
-	if m.pendingTunnelCreate == nil {
+	if m.create.form.pending == nil {
 		t.Fatal("non-loopback Remote UDP bind should require confirmation")
 	}
 	if len(m.manager.List()) != 0 {
@@ -404,8 +404,8 @@ func TestModelConfirmsNonLoopbackRemoteUDPBind(t *testing.T) {
 		t.Fatalf("confirmation modal does not show operation direction and endpoints:\n%s", clean)
 	}
 	m = updateModel(m, keyMsg("y"))
-	if m.pendingTunnelCreate != nil || m.screen != ScreenMain || len(m.manager.List()) != 1 {
-		t.Fatalf("confirmed Remote UDP creation state = pending:%v screen:%v tunnels:%d", m.pendingTunnelCreate != nil, m.screen, len(m.manager.List()))
+	if m.create.form.pending != nil || m.screen != ScreenMain || len(m.manager.List()) != 1 {
+		t.Fatalf("confirmed Remote UDP creation state = pending:%v screen:%v tunnels:%d", m.create.form.pending != nil, m.screen, len(m.manager.List()))
 	}
 }
 
@@ -561,8 +561,8 @@ func TestModelNoHostsOpensManualConnection(t *testing.T) {
 	m.height = 30
 
 	m = updateModel(m, keyMsg("c"))
-	if m.err != nil || m.screen != ScreenInputHost || !m.manualHostInput.Focused() {
-		t.Fatalf("'c' with no hosts should open manual input, screen=%v err=%v focused=%v", m.screen, m.err, m.manualHostInput.Focused())
+	if m.err != nil || m.screen != ScreenInputHost || !m.create.picker.manual.Focused() {
+		t.Fatalf("'c' with no hosts should open manual input, screen=%v err=%v focused=%v", m.screen, m.err, m.create.picker.manual.Focused())
 	}
 }
 
@@ -694,14 +694,14 @@ func TestFormatTransferSpeed(t *testing.T) {
 
 func TestSelectedHostProfile(t *testing.T) {
 	m := newTestModel(nil)
-	m.selectedHost = config.Host{
+	m.create.form.host = config.Host{
 		Hostname:     "example.com",
 		Port:         "2222",
 		User:         "alice",
 		IdentityFile: "~/.ssh/custom",
 	}
 
-	cfg := m.selectedHost.SSHConfig()
+	cfg := m.create.form.host.SSHConfig()
 	if cfg.Host != "example.com" || cfg.Port != "2222" || cfg.User != "alice" || cfg.IdentityFile != "~/.ssh/custom" {
 		t.Fatalf("buildSSHConfig = %#v", cfg)
 	}

@@ -324,7 +324,7 @@ func TestViewConnectionLostShowsDetail(t *testing.T) {
 func TestViewPortInputScreen(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.screen = ScreenInputPort
-	m.portInput = "808"
+	m.create.form.input = "808"
 
 	output := m.View().Content
 	clean := stripANSI(output)

@@ -10,11 +10,8 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch key {
 	case "c":
-		if len(m.hosts) == 0 {
-			return m.beginManualHostInput()
-		}
-		m.err = nil
-		m.screen = ScreenSelectHost
+		cmd := m.applyWizard(m.create.begin())
+		return m, cmd
 	case "up", "k":
 		m.selectedIndex = max(0, m.selectedIndex-1)
 	case "down", "j":

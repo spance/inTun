@@ -2,20 +2,7 @@ package tui
 
 import (
 	"net"
-
-	tea "charm.land/bubbletea/v2"
-
-	"github.com/spance/intun/internal/session"
 )
-
-func (m *Model) completeSelectedTunnel(localAddr, remoteAddr string) {
-	if m.selectedType == session.Remote && m.selectedProtocol == session.UDP && remoteUDPBindRequiresConfirmation(remoteAddr) {
-		m.pendingTunnelCreate = &pendingTunnelCreate{localAddr: localAddr, remoteAddr: remoteAddr}
-		return
-	}
-	m.createSelectedTunnel(localAddr, remoteAddr)
-	m.screen = ScreenMain
-}
 
 func remoteUDPBindRequiresConfirmation(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
@@ -26,23 +13,20 @@ func remoteUDPBindRequiresConfirmation(addr string) bool {
 	return ip == nil || !ip.IsLoopback()
 }
 
-func (m Model) handleTunnelCreateConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+func (f *tunnelForm) confirm(key string) wizardResult {
+	switch key {
 	case "enter", "y":
-		pending := m.pendingTunnelCreate
-		m.pendingTunnelCreate = nil
-		if pending != nil {
-			m.createSelectedTunnel(pending.localAddr, pending.remoteAddr)
-			m.screen = ScreenMain
-		}
+		draft := f.pending
+		f.pending = nil
+		return wizardResult{next: ScreenMain, submit: draft}
 	case "esc", "n":
-		m.pendingTunnelCreate = nil
+		f.pending = nil
 	}
-	return m, nil
+	return wizardResult{next: ScreenInputPort}
 }
 
-func (m Model) renderTunnelCreateConfirmModal(width int) ModalView {
-	pending := m.pendingTunnelCreate
+func (f tunnelForm) confirmation(width int) ModalView {
+	pending := f.pending
 	if pending == nil {
 		return ModalView{}
 	}
@@ -55,8 +39,8 @@ func (m Model) renderTunnelCreateConfirmModal(width int) ModalView {
 		},
 		Fields: []ModalField{
 			{Label: "Direction", Value: "REMOTE UDP -> LOCAL UDP"},
-			{Label: "Remote listen", Value: pending.remoteAddr},
-			{Label: "Local target", Value: pending.localAddr},
+			{Label: "Remote listen", Value: pending.spec.RemoteAddr},
+			{Label: "Local target", Value: pending.spec.LocalAddr},
 		},
 		Actions: []ModalAction{
 			{Key: "Enter/y", Label: "Expose"},

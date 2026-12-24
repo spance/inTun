@@ -6,24 +6,29 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
-func (m Model) renderPortInput() string {
+type typeItem struct {
+	name, desc string
+	t          session.TunnelType
+	p          session.NetworkProtocol
+}
+
+func (m tunnelForm) portView(width int) string {
 	var b strings.Builder
-	width := renderWidth(m.width)
 	title := "Tunnel Ports"
-	if m.selectedProtocol == session.UDP {
+	if m.spec.Protocol == session.UDP {
 		title += "  UDP"
 	}
 	b.WriteString(headerStyle.Render(title))
 	b.WriteString("\n\n")
 
-	if m.inputMode > 0 && m.localPort != "" {
-		b.WriteString(mutedStyle.Render(truncateMiddle("Local: "+m.localPort, width)))
+	if m.step > 0 && m.spec.LocalAddr != "" {
+		b.WriteString(mutedStyle.Render(truncateMiddle("Local: "+m.spec.LocalAddr, width)))
 		b.WriteString("\n")
 	}
 	if step, ok := m.currentTunnelInputStep(); ok {
 		b.WriteString(truncate(step.label, width))
 		b.WriteString("\n")
-		b.WriteString(truncateMiddle(m.portInput, width-1))
+		b.WriteString(truncateMiddle(m.input, width-1))
 		b.WriteString(shortcutStyle.Render("_"))
 	}
 	b.WriteString("\n")
@@ -40,19 +45,18 @@ func tunnelTypeItems() []typeItem {
 	}
 }
 
-func (m Model) renderTypeSelect() string {
-	width := renderWidth(m.width)
+func (m tunnelForm) typeView(width, height int) string {
 	items := tunnelTypeItems()
-	visibleItems := selectListVisibleItems(m.height, typeListHeight)
-	m.typeScroll = clampScroll(m.typeCursor, m.typeScroll, visibleItems)
+	visibleItems := selectListVisibleItems(height, typeListHeight)
+	m.cursor.fit(len(items), visibleItems)
 	var b strings.Builder
 	b.WriteString(sectionTitleStyle.Render("Select Tunnel Type"))
 	b.WriteString("\n")
-	end := min(len(items), m.typeScroll+visibleItems)
-	for i := m.typeScroll; i < end; i++ {
+	end := min(len(items), m.cursor.offset+visibleItems)
+	for i := m.cursor.offset; i < end; i++ {
 		item := items[i]
-		row := item.name + "\n" + mutedStyle.Render(item.desc)
-		if i == m.typeCursor {
+		row := truncate(item.name, width-4) + "\n" + mutedStyle.Render(truncate(item.desc, width-4))
+		if i == m.cursor.index {
 			b.WriteString(listSelectedStyle.Width(width - 2).Render(row))
 		} else {
 			b.WriteString(listItemStyle.Width(width - 2).Render(row))

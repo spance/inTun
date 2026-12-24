@@ -65,14 +65,8 @@ func (m Model) renderView() string {
 	case ScreenMain:
 		available := height - strings.Count(b.String(), "\n") - lipgloss.Height(shortcuts)
 		b.WriteString(m.renderMainScreen(frame, available))
-	case ScreenSelectHost:
-		b.WriteString(m.renderHostSelect())
-	case ScreenInputHost:
-		b.WriteString(m.renderManualHostInput())
-	case ScreenSelectType:
-		b.WriteString(m.renderTypeSelect())
-	case ScreenInputPort:
-		b.WriteString(m.renderPortInput())
+	case ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort:
+		b.WriteString(m.create.view(m.screen, width, height))
 	case ScreenSFTP:
 		b.WriteString(m.renderSFTPScreen())
 	}
@@ -91,8 +85,8 @@ func (m Model) activeModal(width int) ModalView {
 		return m.auth.view(width)
 	case m.confirmQuit:
 		return m.renderQuitConfirmModal(width)
-	case m.pendingTunnelCreate != nil:
-		return m.renderTunnelCreateConfirmModal(width)
+	case m.create.form.pending != nil:
+		return m.create.form.confirmation(width)
 	default:
 		return m.renderStatusOverlay(width)
 	}

@@ -1,160 +1,130 @@
 package tui
 
 import (
-	"fmt"
-	"net"
-	"os"
-	"os/user"
-	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/config"
 )
 
-func (m Model) filteredHosts() []config.Host {
-	query := strings.ToLower(strings.TrimSpace(m.hostFilter.Value()))
-	if query == "" {
-		return m.hosts
+type hostPicker struct {
+	hosts, matches []config.Host
+	search         []string
+	cursor         selection
+	filter, manual textinput.Model
+	filtering      bool
+}
+
+func newHostPicker(hosts []config.Host) hostPicker {
+	return hostPicker{
+		hosts: hosts, matches: hosts,
+		filter: newTextInput("alias, host, user or label"),
+		manual: newTextInput("user@host:port"),
 	}
-	result := make([]config.Host, 0, len(m.hosts))
-	for _, host := range m.hosts {
-		parts := []string{host.Name, host.Hostname, host.User, strings.Join(host.Labels, " ")}
-		if strings.Contains(strings.ToLower(strings.Join(parts, "\x00")), query) {
-			result = append(result, host)
+}
+
+func (p *hostPicker) beginManual() wizardResult {
+	p.manual.Reset()
+	p.manual.Prompt = "SSH  "
+	return wizardResult{next: ScreenInputHost, cmd: p.manual.Focus()}
+}
+
+func (p *hostPicker) key(screen Screen, msg tea.KeyMsg, visible int) (*config.Host, wizardResult) {
+	if screen == ScreenInputHost {
+		return p.manualKey(msg)
+	}
+	result := wizardResult{next: ScreenSelectHost}
+	key := msg.String()
+	switch {
+	case p.filtering && key == "esc":
+		p.filter.Blur()
+		p.filtering = false
+		p.clearFilter()
+	case p.filtering && msg.Key().Text != "":
+		result.cmd = p.editFilter(msg)
+	case key == "enter":
+		if p.cursor.index >= 0 && p.cursor.index < len(p.matches) {
+			p.filtering = false
+			p.filter.Blur()
+			return &p.matches[p.cursor.index], result
+		}
+	case !p.filtering && key == "/":
+		p.clearFilter()
+		p.filtering = true
+		result.cmd = p.filter.Focus()
+	case !p.filtering && key == "m":
+		return nil, p.beginManual()
+	case !p.filtering && (key == "esc" || key == "q"):
+		result.next = ScreenMain
+	default:
+		if !p.cursor.navigate(key, len(p.matches), visible) && p.filtering {
+			result.cmd = p.editFilter(msg)
 		}
 	}
-	return result
+	return nil, result
 }
 
-func (m Model) beginHostFilter() (Model, tea.Cmd) {
-	m.hostFiltering = true
-	m.hostFilter.Reset()
-	m.hostCursor = 0
-	m.hostScroll = 0
-	return m, m.hostFilter.Focus()
-}
-
-func (m Model) stopHostFilter(clear bool) Model {
-	m.hostFiltering = false
-	m.hostFilter.Blur()
-	if clear {
-		m.hostFilter.Reset()
-		m.hostCursor = 0
-		m.hostScroll = 0
-	}
-	return m
-}
-
-func (m Model) beginManualHostInput() (Model, tea.Cmd) {
-	m.err = nil
-	m.manualHostInput.Reset()
-	m.manualHostInput.Prompt = "SSH  "
-	m.screen = ScreenInputHost
-	return m, m.manualHostInput.Focus()
-}
-
-func (m Model) handleManualHostKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (p *hostPicker) manualKey(msg tea.KeyMsg) (*config.Host, wizardResult) {
+	result := wizardResult{next: ScreenInputHost}
 	switch msg.String() {
 	case "enter":
-		host, err := parseManualSSHHost(m.manualHostInput.Value())
+		host, err := parseManualSSHHost(p.manual.Value())
 		if err != nil {
-			m.err = err
-			return m, nil
+			result.err = err
+			return nil, result
 		}
-		m.manualHostInput.Blur()
-		m.selectTunnelHost(host)
-		return m, nil
+		p.manual.Blur()
+		return &host, result
 	case "esc":
-		m.err = nil
-		m.manualHostInput.Blur()
-		if len(m.hosts) > 0 {
-			m.screen = ScreenSelectHost
-		} else {
-			m.screen = ScreenMain
+		p.manual.Blur()
+		result.next = ScreenSelectHost
+		if len(p.hosts) == 0 {
+			result.next = ScreenMain
 		}
-		return m, nil
+	default:
+		result.cmd = p.editManual(msg)
 	}
+	return nil, result
+}
+
+func (p *hostPicker) editManual(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
-	m.manualHostInput, cmd = m.manualHostInput.Update(msg)
-	return m, cmd
+	p.manual, cmd = p.manual.Update(msg)
+	return cmd
 }
 
-func parseManualSSHHost(value string) (config.Host, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return config.Host{}, fmt.Errorf("SSH destination is required")
-	}
-	username := ""
-	address := value
-	if at := strings.LastIndex(address, "@"); at >= 0 {
-		username = strings.TrimSpace(address[:at])
-		address = strings.TrimSpace(address[at+1:])
-		if username == "" {
-			return config.Host{}, fmt.Errorf("SSH username is required before @")
-		}
-	}
-	host, port, err := splitSSHAddress(address)
-	if err != nil {
-		return config.Host{}, err
-	}
-	if username == "" {
-		username = localUsername()
-	}
-	if username == "" {
-		return config.Host{}, fmt.Errorf("SSH username is required")
-	}
-	return config.Host{
-		Name:     host,
-		Hostname: host,
-		User:     username,
-		Port:     port,
-	}, nil
+func (p *hostPicker) clearFilter() {
+	p.filter.Reset()
+	p.matches = p.hosts
+	p.cursor = selection{}
 }
 
-func splitSSHAddress(address string) (string, string, error) {
-	address = strings.TrimSpace(address)
-	if address == "" {
-		return "", "", fmt.Errorf("SSH host is required")
+func (p *hostPicker) editFilter(msg tea.Msg) tea.Cmd {
+	before := p.filter.Value()
+	var cmd tea.Cmd
+	p.filter, cmd = p.filter.Update(msg)
+	if p.filter.Value() == before {
+		return cmd
 	}
-	host := address
-	port := "22"
-	switch {
-	case strings.HasPrefix(address, "[") && strings.HasSuffix(address, "]"):
-		host = strings.TrimSuffix(strings.TrimPrefix(address, "["), "]")
-	case strings.HasPrefix(address, "["):
-		var err error
-		host, port, err = net.SplitHostPort(address)
-		if err != nil {
-			return "", "", fmt.Errorf("invalid SSH address %q: %w", address, err)
-		}
-	case strings.Count(address, ":") == 1:
-		var err error
-		host, port, err = net.SplitHostPort(address)
-		if err != nil {
-			return "", "", fmt.Errorf("invalid SSH address %q: %w", address, err)
-		}
-	case strings.Count(address, ":") > 1:
-		if net.ParseIP(address) == nil {
-			return "", "", fmt.Errorf("IPv6 addresses with a port must use [host]:port")
+	p.cursor = selection{}
+	query := strings.ToLower(strings.TrimSpace(p.filter.Value()))
+	if query == "" {
+		p.matches = p.hosts
+		return cmd
+	}
+	// Normalize once on first search. Views and cursor movements reuse the matches.
+	if p.search == nil {
+		p.search = make([]string, len(p.hosts))
+		for i, h := range p.hosts {
+			p.search[i] = strings.ToLower(strings.Join([]string{h.Name, h.Hostname, h.User, strings.Join(h.Labels, " ")}, "\x00"))
 		}
 	}
-	if strings.TrimSpace(host) == "" {
-		return "", "", fmt.Errorf("SSH host is required")
+	p.matches = nil
+	for i, value := range p.search {
+		if strings.Contains(value, query) {
+			p.matches = append(p.matches, p.hosts[i])
+		}
 	}
-	parsedPort, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || parsedPort == 0 {
-		return "", "", fmt.Errorf("invalid SSH port %q", port)
-	}
-	return host, strconv.FormatUint(parsedPort, 10), nil
-}
-
-func localUsername() string {
-	if current, err := user.Current(); err == nil && current.Username != "" {
-		return current.Username
-	}
-	if value := os.Getenv("USER"); value != "" {
-		return value
-	}
-	return os.Getenv("LOGNAME")
+	return cmd
 }

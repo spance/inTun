@@ -5,10 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
-	"github.com/spance/intun/internal/config"
-	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
 )
 
@@ -17,29 +14,6 @@ type appState struct {
 	width   int
 	height  int
 	version string
-}
-
-type hostSelectionState struct {
-	hosts         []config.Host
-	hostCursor    int
-	hostScroll    int
-	selectedHost  config.Host
-	hostFilter    textinput.Model
-	hostFiltering bool
-}
-
-type tunnelCreationState struct {
-	typeCursor          int
-	typeScroll          int
-	selectedType        session.TunnelType
-	selectedProtocol    session.NetworkProtocol
-	forwardDefaults     []session.ForwardSpec
-	localPort           string
-	remotePort          string
-	portInput           string
-	inputMode           int
-	manualHostInput     textinput.Model
-	pendingTunnelCreate *pendingTunnelCreate
 }
 
 type tunnelListState struct {
@@ -81,11 +55,6 @@ type sftpState struct {
 	sftpRenaming        bool
 	sftpRenameInput     string
 	sftpPendingPlan     *sftp.SyncPlan
-}
-
-type pendingTunnelCreate struct {
-	localAddr  string
-	remoteAddr string
 }
 
 type runtimeState struct {

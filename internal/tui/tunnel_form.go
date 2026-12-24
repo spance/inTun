@@ -23,44 +23,45 @@ type tunnelInputStep struct {
 	target    tunnelInputTarget
 }
 
-func (m *Model) selectTunnelHost(host config.Host) {
-	m.selectedHost = host
-	m.err = nil
-	m.screen = ScreenSelectType
-	m.forwardDefaults = m.manager.RecentForwards(host.Name, host.SSHConfig())
-	m.typeCursor = 0
-	if len(m.forwardDefaults) > 0 {
-		last := m.forwardDefaults[0]
+type tunnelForm struct {
+	tunnelDraft
+	cursor   selection
+	defaults []session.ForwardSpec
+	input    string
+	step     int
+	pending  *tunnelDraft
+}
+
+func newTunnelForm(host config.Host, defaults []session.ForwardSpec, height int) tunnelForm {
+	m := tunnelForm{tunnelDraft: tunnelDraft{host: host}, defaults: defaults}
+	if len(m.defaults) > 0 {
+		last := m.defaults[0]
 		for index, item := range tunnelTypeItems() {
 			if item.t == last.Type && item.p == last.Protocol {
-				m.typeCursor = index
+				m.cursor.index = index
 				break
 			}
 		}
 	}
-	m.typeScroll = clampScroll(m.typeCursor, 0, selectListVisibleItems(m.height, typeListHeight))
+	m.cursor.fit(len(tunnelTypeItems()), selectListVisibleItems(height, typeListHeight))
+	return m
 }
 
-func (m *Model) beginTunnelInput(item typeItem) {
-	m.selectedType = item.t
-	m.selectedProtocol = item.p
-	m.screen = ScreenInputPort
-	m.localPort = ""
-	m.remotePort = ""
-	m.inputMode = 0
-	m.err = nil
-	m.fillTunnelInput()
+func (m *tunnelForm) beginInput(item typeItem) {
+	m.spec = session.ForwardSpec{Type: item.t, Protocol: item.p}
+	m.step = 0
+	m.fillInput()
 }
 
-func (m *Model) fillTunnelInput() {
-	m.portInput = ""
+func (m *tunnelForm) fillInput() {
+	m.input = ""
 	step, ok := m.currentTunnelInputStep()
 	if !ok {
 		return
 	}
-	for _, spec := range m.forwardDefaults {
-		if spec.Type == m.selectedType && spec.Protocol == m.selectedProtocol {
-			m.portInput = step.defaultValue(spec)
+	for _, spec := range m.defaults {
+		if spec.Type == m.spec.Type && spec.Protocol == m.spec.Protocol {
+			m.input = step.defaultValue(spec)
 			return
 		}
 	}
@@ -99,17 +100,16 @@ func filterTunnelInput(value string, allowHost bool) string {
 	}, value)
 }
 
-func (m *Model) appendTunnelInput(value string) {
+func (m *tunnelForm) appendInput(value string) {
 	if step, ok := m.currentTunnelInputStep(); ok {
 		if text := filterTunnelInput(value, step.allowHost); text != "" {
-			m.portInput += text
-			m.err = nil
+			m.input += text
 		}
 	}
 }
 
-func (m Model) tunnelInputSteps() []tunnelInputStep {
-	switch m.selectedType {
+func (m tunnelForm) tunnelInputSteps() []tunnelInputStep {
+	switch m.spec.Type {
 	case session.Dynamic:
 		return []tunnelInputStep{{
 			label:     "SOCKS Proxy Port",
@@ -129,37 +129,39 @@ func (m Model) tunnelInputSteps() []tunnelInputStep {
 	}
 }
 
-func (m Model) currentTunnelInputStep() (tunnelInputStep, bool) {
+func (m tunnelForm) currentTunnelInputStep() (tunnelInputStep, bool) {
 	steps := m.tunnelInputSteps()
-	if m.inputMode < 0 || m.inputMode >= len(steps) {
+	if m.step < 0 || m.step >= len(steps) {
 		return tunnelInputStep{}, false
 	}
-	return steps[m.inputMode], true
+	return steps[m.step], true
 }
 
-func (m Model) acceptTunnelInput() (Model, bool) {
+func (m *tunnelForm) acceptInput() wizardResult {
 	step, ok := m.currentTunnelInputStep()
 	if !ok {
-		m.err = fmt.Errorf("invalid tunnel input step")
-		return m, false
+		return wizardResult{next: ScreenInputPort, err: fmt.Errorf("invalid tunnel input step")}
 	}
-	normalized, err := session.ParseForwardAddress(m.portInput, session.ForwardAddressOptions{AllowHost: step.allowHost})
+	normalized, err := session.ParseForwardAddress(m.input, session.ForwardAddressOptions{AllowHost: step.allowHost})
 	if err != nil {
-		m.err = fmt.Errorf("invalid %s: %s", step.errorName, m.portInput)
-		return m, false
+		return wizardResult{next: ScreenInputPort, err: fmt.Errorf("invalid %s: %s", step.errorName, m.input)}
 	}
-	m.err = nil
 	if step.target == tunnelInputLocal {
-		m.localPort = normalized
+		m.spec.LocalAddr = normalized
 	} else {
-		m.remotePort = normalized
+		m.spec.RemoteAddr = normalized
 	}
 
 	steps := m.tunnelInputSteps()
-	if m.inputMode+1 < len(steps) {
-		m.inputMode++
-		m.fillTunnelInput()
-		return m, false
+	if m.step+1 < len(steps) {
+		m.step++
+		m.fillInput()
+		return wizardResult{next: ScreenInputPort}
 	}
-	return m, true
+	draft := m.tunnelDraft
+	if draft.spec.Type == session.Remote && draft.spec.Protocol == session.UDP && remoteUDPBindRequiresConfirmation(draft.spec.RemoteAddr) {
+		m.pending = &draft
+		return wizardResult{next: ScreenInputPort}
+	}
+	return wizardResult{next: ScreenMain, submit: &draft}
 }

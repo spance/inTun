@@ -58,9 +58,7 @@ func newComponentState() componentState {
 }
 
 func (m Model) resizeComponents(width, height int) Model {
-	inputWidth := max(12, min(56, width-8))
-	m.hostFilter.SetWidth(inputWidth)
-	m.manualHostInput.SetWidth(inputWidth)
+	m.create.resize(width, height)
 	m.help.SetWidth(max(1, width-2))
 	m.tunnelViewport.SetWidth(max(1, width-2))
 	m.tunnelViewport.SetHeight(max(4, height-10))

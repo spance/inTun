@@ -42,8 +42,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		if m.auth.current != nil {
 			m.auth.paste(msg.Content)
-		} else if m.screen == ScreenInputPort && !m.confirmQuit && m.pendingTunnelCreate == nil && !m.statusConfirm {
-			m.appendTunnelInput(msg.Content)
+		} else if !m.confirmQuit && !m.statusConfirm {
+			cmd := m.create.paste(m.screen, msg)
+			if m.screen == ScreenInputHost || m.screen == ScreenInputPort {
+				m.err = nil
+			}
+			return m, cmd
 		}
 		return m, nil
 	case spinner.TickMsg:

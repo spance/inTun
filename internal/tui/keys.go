@@ -13,9 +13,6 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.confirmQuit {
 		return m.handleQuitConfirmKeys(msg)
 	}
-	if m.pendingTunnelCreate != nil {
-		return m.handleTunnelCreateConfirmKeys(msg)
-	}
 	if m.statusConfirm && m.statusMsg != "" {
 		return m.handleStatusConfirmKeys(msg)
 	}
@@ -23,14 +20,10 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case ScreenMain:
 		return m.handleMainKeys(msg)
-	case ScreenSelectHost:
-		return m.handleHostSelectKeys(msg)
-	case ScreenInputHost:
-		return m.handleManualHostKeys(msg)
-	case ScreenSelectType:
-		return m.handleTypeSelectKeys(msg)
-	case ScreenInputPort:
-		return m.handlePortInputKeys(msg)
+	case ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort:
+		result := m.create.key(m.screen, msg, m.height)
+		cmd := m.applyWizard(result)
+		return m, cmd
 	case ScreenSFTP:
 		return m.handleSFTPKeys(msg)
 	}

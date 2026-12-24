@@ -32,8 +32,7 @@ const (
 type Model struct {
 	manager *tunnel.Manager
 	appState
-	hostSelectionState
-	tunnelCreationState
+	create tunnelWizard
 	tunnelListState
 	noticeState
 	auth authModel
@@ -71,13 +70,7 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan sessi
 			width:   defaultWidth,
 			version: version,
 		},
-		hostSelectionState: hostSelectionState{
-			hosts:      hosts,
-			hostFilter: newTextInput("alias, host, user or label"),
-		},
-		tunnelCreationState: tunnelCreationState{
-			manualHostInput: newTextInput("user@host:port"),
-		},
+		create: newTunnelWizard(hosts, manager.RecentForwards),
 		tunnelListState: tunnelListState{
 			trafficHist: make(map[int][]int64),
 		},
@@ -88,13 +81,6 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan sessi
 		},
 		componentState: newComponentState(),
 	}
-}
-
-type typeItem struct {
-	name string
-	desc string
-	t    session.TunnelType
-	p    session.NetworkProtocol
 }
 
 func (m Model) Init() tea.Cmd {
