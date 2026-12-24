@@ -62,22 +62,31 @@ internal/
   │   ├── server.go            # Relay options and stream-oriented target entry point
   │   └── command.go           # Hidden intun relay command used over SSH
   └── tui/
-      ├── tui.go / state.go    # Root model composed from domain-specific state groups
-      ├── components.go        # Bubbles v2 text input, spinner, viewport, and help components
+      ├── tui.go / state.go    # Root model, shared notices and application lifetime
+      ├── update.go / keys.go  # Dispatch Tea events and coordinate page transitions
+      ├── components.go        # Bubbles v2 text input and help styling
+      ├── selection.go         # Cursor and scroll window for hosts, tunnel types and files
       ├── auth.go              # Serialized Tea prompt handling and expiry
-      ├── tunnel_list.go       # One frame snapshot and selection-aware row rendering
+      ├── tunnel_list.go       # List controls, snapshot, selection and viewport
       ├── traffic.go           # Bounded traffic history and flow graph
-      ├── host_select.go       # Searchable SSH hosts and manual destination input
+      ├── wizard.go            # Host and forward selection; only the root commits drafts
+      ├── host_select.go       # Cached SSH host search and manual destination input
+      ├── tunnel_form.go       # Type, address validation and per-profile recent defaults
       ├── modal.go             # Reusable full-screen modal overlay
-      ├── tunnel_create_confirm.go # Remote UDP exposure confirmation
-      ├── sftp_actions.go      # SFTP key handling and interaction state
-      ├── sftp_commands.go     # SFTP session and navigation Tea commands
+      ├── tunnel_create_confirm.go # Confirm the exact pending remote UDP bind
+      ├── sftp_page.go         # File browser state, message handling and spinner
+      ├── sftp_session.go      # Session lifetime and cancellable operation generations
+      ├── sftp_panel.go        # Local and remote paths, selections and listings
+      ├── sftp_actions.go      # Browser, confirmation and drawer key handling
+      ├── sftp_commands.go     # Directory navigation Tea commands
       ├── sftp_file_commands.go # Preview, rename, and refresh Tea commands
       ├── sftp_sync_commands.go # Preflight, planning, and transfer-result orchestration
       ├── host_view.go         # Host selector and manual destination rendering
       ├── tunnel_form_view.go  # Tunnel type and address form rendering
       ├── overlay_view.go      # Authentication, confirmation, and status overlays
-      └── sftp_render.go       # SFTP dual-panel rendering, progress, preview
+      ├── sftp_layout.go       # Shared row budget for scrolling, panels and drawers
+      ├── sftp_render.go       # Focused or dual-panel file listings
+      └── sftp_drawer_view.go  # Preview, rename, loading and transfer progress
 ```
 
 ## Key Implementation Details
@@ -112,8 +121,8 @@ internal/
 - **Auth requests**: one Tea command receives from session.Prompts; cancellation dismisses only the matching prompt
 - **SFTP Client**: a context-aware operation gate serializes work; CloseContext can interrupt a blocked operation
 - **SFTP ProgressInfo**: RWMutex protects transfer progress; TUI reads via Snapshot()
-- **SFTP commands**: all TUI disk/network I/O runs in Tea commands; operation and transfer IDs discard stale results
-- **SFTP exit**: cancellation is immediate and client close runs asynchronously
+- **SFTP commands**: Tea commands capture their inputs, never a mutable page reference. Navigation and transfer have separate generations, each result consumed at most once. An automatic refresh waits for pending navigation.
+- **SFTP exit**: cancellation is immediate and client close runs asynchronously. Leaving the list cancels a pending open; a late client is closed without switching screens.
 
 ### Statistics
 - Interval: 1 second (monitor tick)
@@ -130,7 +139,9 @@ internal/
 
 ### UI Layout
 - Long tunnel lists render the selection and its visible neighbors into a Bubbles viewport; summary, rows and shortcuts share one snapshot
+- During host filtering, printable keys edit the query. Arrows navigate, Esc clears the filter. Both host inputs accept paste.
 - SFTP uses dual panels on wide terminals and the focused panel on compact terminals
+- SFTP reserves the shortcut row before allocating drawer and list space. Short terminals collapse panel decoration before hiding the selection.
 - Selected row: white text, badge rendered separately (no ANSI nesting)
 - Status badges: background colors (Running=green, Stopped=gray, Error=red, Connecting=yellow)
 - Speeds and totals are right-aligned on the route line; flow history occupies the next line
@@ -182,7 +193,7 @@ internal/
 - Version: `git describe --tags` injected via `-ldflags "-X main.Version=$(VERSION)"`
 
 ## Testing
-- Tests cover config, monitor, sftp, tui, and tunnel packages
+- TUI tests are grouped by page. Test page behavior directly and use the root model for transitions, cancellation and terminal-size regressions.
 - Mock infrastructure is isolated in internal/testutil and is not linked into the application
 - `make check` runs formatting, vet, Staticcheck, race tests, a 75% total coverage gate, govulncheck, and Gitleaks scans of both Git history and the current worktree
 - CI also runs protocol fuzz smoke tests and five cross-platform builds
