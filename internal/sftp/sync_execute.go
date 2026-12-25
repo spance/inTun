@@ -115,6 +115,9 @@ func (e syncEntry) checkSource(src syncEndpoint) error {
 	if info.Size() != e.size {
 		return errors.New("source size changed since preflight")
 	}
+	if info.Mode().Perm() != e.mode {
+		return errors.New("source permissions changed since preflight")
+	}
 	return nil
 }
 

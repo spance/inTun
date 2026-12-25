@@ -177,6 +177,7 @@ internal/
 - Client.Plan() inspects both single files and directories. Client.Execute() checks plan ownership and requires confirmation for recursive sync or any overwrite
 - Recursive sync skips links, non-regular or unreadable entries; cancellation or session loss aborts the operation
 - File commits use temporary files and no-replace installation; newly appeared destinations are never overwritten without a fresh confirmation
+- Overwrites retain POSIX permission bits. New files restrict shared reads by both source permissions and destination defaults. Remote staging applies permissions to the open handle before writing.
 - Rename accepts basename-only names and rejects path separators, `.` and `..`
 - Both panels preview regular files only, up to 4 KiB. An incomplete UTF-8 character at the limit is omitted.
 - Transfer progress is shown in a drawer; transfer results stay in a shared modal until the user confirms with Enter/Esc
@@ -198,6 +199,7 @@ internal/
 - Mock infrastructure is isolated in internal/testutil and is not linked into the application
 - `make check` runs formatting, vet, Staticcheck, race tests, a 75% total coverage gate, govulncheck, and Gitleaks scans of both Git history and the current worktree
 - CI also runs protocol fuzz smoke tests and five cross-platform builds
+- Optional macOS/Linux acceptance: as a non-root user with sshd and ssh-keygen in PATH, run `go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform`. It uses temporary keys and a single accepted loopback socket per sshd process.
 
 ## Testing Checklist
 - [ ] Host key prompt shows correct hostname (not empty)

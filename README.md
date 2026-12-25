@@ -131,6 +131,8 @@ Sync uploads from **Local** and downloads from **Remote**. Confirm every directo
 
 Directory sync skips symbolic links, special files and inaccessible entries, then reports the skips. Cancelling or losing the session stops the transfer. Files already committed remain in place; a partially copied file does not replace its destination.
 
+On POSIX filesystems, replacement preserves the destination's read, write and execute bits. New files do not grant group or other read access unless both the source and destination defaults allow it. If the server cannot apply the required permissions, the transfer of that file stops and the original stays intact.
+
 ### Requirements
 
 - Go 1.26.12+ to build from source
@@ -184,6 +186,9 @@ make build
 
 # Run tests
 make test
+
+# Optional: local OpenSSH round trips on macOS/Linux (non-root, sshd and ssh-keygen in PATH)
+go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform
 
 # Full gate: formatting, vet, Staticcheck, race tests, 75% coverage, vulnerabilities, secret history
 make check

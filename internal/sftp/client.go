@@ -14,12 +14,19 @@ type fileSource interface {
 	Open(string) (io.ReadCloser, error)
 }
 
+// Change permissions on the opened handle, never by resolving its name again.
+type UploadFile interface {
+	io.WriteCloser
+	Stat() (os.FileInfo, error)
+	Chmod(os.FileMode) error
+}
+
 type RemoteFS interface {
 	fileSource
 	io.Closer
 	Getwd() (string, error)
 	Rename(oldPath, newPath string) error
-	Create(path string) (io.WriteCloser, error)
+	CreateExclusive(path string) (UploadFile, error)
 	Remove(path string) error
 	MkdirAll(path string) error
 	ReadDirContext(ctx context.Context, path string) ([]os.FileInfo, error)

@@ -34,7 +34,7 @@ func TestDownloadRequiresOverwriteConfirmationAndCommitsAtomically(t *testing.T)
 		t.Fatal(err)
 	}
 	assertAtomicFileContent(t, target, "new-content")
-	if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(target), ".*.intun-*")); len(matches) != 0 {
+	if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(target), ".intun-*")); len(matches) != 0 {
 		t.Fatalf("temporary local files remain: %v", matches)
 	}
 }
@@ -245,12 +245,14 @@ func (f *blockingRemoteFS) Open(string) (io.ReadCloser, error) {
 	return nil, errors.New("closed")
 }
 
-func (f *blockingRemoteFS) Rename(string, string) error           { return nil }
-func (f *blockingRemoteFS) PosixRename(string, string) error      { return nil }
-func (f *blockingRemoteFS) HasExtension(string) (string, bool)    { return "", false }
-func (f *blockingRemoteFS) Create(string) (io.WriteCloser, error) { return nil, errors.New("blocked") }
-func (f *blockingRemoteFS) Remove(string) error                   { return nil }
-func (f *blockingRemoteFS) MkdirAll(string) error                 { return nil }
+func (f *blockingRemoteFS) Rename(string, string) error        { return nil }
+func (f *blockingRemoteFS) PosixRename(string, string) error   { return nil }
+func (f *blockingRemoteFS) HasExtension(string) (string, bool) { return "", false }
+func (f *blockingRemoteFS) CreateExclusive(string) (UploadFile, error) {
+	return nil, errors.New("blocked")
+}
+func (f *blockingRemoteFS) Remove(string) error   { return nil }
+func (f *blockingRemoteFS) MkdirAll(string) error { return nil }
 func (f *blockingRemoteFS) Lstat(string) (os.FileInfo, error) {
 	return fakeRemoteFile("wait").info, nil
 }

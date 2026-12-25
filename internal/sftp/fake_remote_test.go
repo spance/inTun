@@ -17,6 +17,7 @@ type fakeRemoteFS struct {
 	entries      map[string]fakeRemoteEntry
 	closed       int
 	posixRename  bool
+	chmodErr     error
 	lstatCalls   int
 	readDirCalls int
 }
@@ -114,9 +115,15 @@ func (f *fakeRemoteFS) Open(remotePath string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(entry.data)), nil
 }
 
-func (f *fakeRemoteFS) Create(remotePath string) (io.WriteCloser, error) {
+func (f *fakeRemoteFS) CreateExclusive(remotePath string) (UploadFile, error) {
 	remotePath = cleanFakeRemotePath(remotePath)
-	return &fakeRemoteWriter{fs: f, path: remotePath}, nil
+	if len(path.Base(remotePath)) > 255 {
+		return nil, fakePathError("create", remotePath, os.ErrInvalid)
+	}
+	if _, exists := f.entries[remotePath]; exists {
+		return nil, fakePathError("create", remotePath, os.ErrExist)
+	}
+	return &fakeRemoteWriter{fs: f, path: remotePath, mode: 0644}, nil
 }
 
 func (f *fakeRemoteFS) MkdirAll(remotePath string) error {
@@ -174,12 +181,25 @@ type fakeRemoteWriter struct {
 	bytes.Buffer
 	fs   *fakeRemoteFS
 	path string
+	mode os.FileMode
+}
+
+func (w *fakeRemoteWriter) Stat() (os.FileInfo, error) {
+	return remoteTestInfo{name: path.Base(w.path), mode: w.mode}, nil
+}
+
+func (w *fakeRemoteWriter) Chmod(mode os.FileMode) error {
+	if w.fs.chmodErr != nil {
+		return w.fs.chmodErr
+	}
+	w.mode = mode
+	return nil
 }
 
 func (w *fakeRemoteWriter) Close() error {
 	data := append([]byte(nil), w.Bytes()...)
 	w.fs.entries[w.path] = fakeRemoteEntry{
-		info: remoteTestInfo{name: path.Base(w.path), size: int64(len(data)), mode: 0644},
+		info: remoteTestInfo{name: path.Base(w.path), size: int64(len(data)), mode: w.mode},
 		data: data,
 	}
 	return nil

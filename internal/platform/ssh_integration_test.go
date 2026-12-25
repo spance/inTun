@@ -45,7 +45,7 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 	if len(entries) != 1 || entries[0].Name() != "remote.txt" {
 		t.Fatalf("remote entries = %#v, want remote.txt", entries)
 	}
-	t.Run("sync round trip", func(t *testing.T) { verifySFTPRoundTrip(t, sftp.NewClient(client)) })
+	t.Run("sync round trip", func(t *testing.T) { verifySFTPRoundTrip(t, sftp.NewClient(client), "remote.txt") })
 	if err := conn.probe(); err != nil {
 		t.Fatal(err)
 	}

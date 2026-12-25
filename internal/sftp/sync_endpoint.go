@@ -14,7 +14,7 @@ type syncEndpoint interface {
 	names(context.Context, string) ([]string, error)
 	join(string, string) string
 	parent(string) string
-	stage(string, bool) (stagedFile, error)
+	stage(syncEntry) (stagedFile, error)
 }
 
 type localSide struct{}

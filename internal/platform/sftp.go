@@ -12,7 +12,7 @@ import (
 type remoteFS struct{ *driver.Client }
 
 func (fs remoteFS) Open(path string) (io.ReadCloser, error) { return fs.Client.Open(path) }
-func (fs remoteFS) Create(path string) (io.WriteCloser, error) {
+func (fs remoteFS) CreateExclusive(path string) (sftp.UploadFile, error) {
 	return fs.Client.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL)
 }
 

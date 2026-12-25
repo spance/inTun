@@ -131,6 +131,8 @@ SFTP 界面：
 
 目录同步跳过软链接、特殊文件以及无法访问的条目，并在结果中列出跳过情况。取消操作或连接中断会停止传输。已经写入完成的文件会保留，未复制完成的文件不会替换目标。
 
+在 POSIX 文件系统上，覆盖会保留目标文件原有的读、写和执行权限。新文件仅在源文件和目标端默认权限都允许时，才向同组或其他用户开放读取权限。若服务器无法设置所需权限，该文件的传输会停止，原文件不变。
+
 ## 系统要求
 
 - 从源码构建需要 Go 1.26.12 或更新版本
@@ -184,6 +186,9 @@ make build
 
 # 运行测试
 make test
+
+# 可选：本机 OpenSSH 往返测试（macOS/Linux 普通用户，PATH 中需有 sshd 和 ssh-keygen）
+go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform
 
 # 完整门禁：格式、Vet、Staticcheck、竞态测试、75% 覆盖率、漏洞与完整历史机密扫描
 make check

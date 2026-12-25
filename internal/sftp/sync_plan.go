@@ -44,6 +44,7 @@ type manifest struct {
 type syncEntry struct {
 	source, target string
 	size           int64
+	mode           os.FileMode
 	replace        bool
 	end            int // Exclusive end of a directory subtree in preorder. Zero for files.
 }
@@ -141,7 +142,7 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 
 	entry := syncEntry{source: source, target: target}
 	if !info.IsDir() {
-		entry.size, entry.replace = info.Size(), exists
+		entry.size, entry.mode, entry.replace = info.Size(), info.Mode().Perm(), exists
 		if exists {
 			m.summary.Overwrites.addExisting(target, "file")
 		}

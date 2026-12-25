@@ -23,13 +23,13 @@ func TestSFTPConnectionErrors(t *testing.T) {
 	}
 }
 
-func verifySFTPRoundTrip(t *testing.T, client *sftp.Client) {
+func verifySFTPRoundTrip(t *testing.T, client *sftp.Client, remotePath string) {
 	t.Helper()
 	local := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(local, []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	upload := sftp.SyncRequest{Direction: sftp.SyncUpload, Source: local, Target: "remote.txt"}
+	upload := sftp.SyncRequest{Direction: sftp.SyncUpload, Source: local, Target: remotePath}
 	plan, err := client.Plan(t.Context(), upload)
 	if err != nil {
 		t.Fatal(err)

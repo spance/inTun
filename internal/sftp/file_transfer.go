@@ -20,7 +20,7 @@ func copyFile(ctx context.Context, src, dst syncEndpoint, entry syncEntry, buf [
 		}
 	}()
 
-	file, err := dst.stage(entry.target, entry.replace)
+	file, err := dst.stage(entry)
 	if err != nil {
 		return fmt.Errorf("stage destination: %w", err)
 	}

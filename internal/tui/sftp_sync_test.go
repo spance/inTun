@@ -34,7 +34,7 @@ func newSyncRemote(t *testing.T) syncTestRemote {
 
 func (r syncTestRemote) Getwd() (string, error)                  { return "remote", nil }
 func (r syncTestRemote) Open(name string) (io.ReadCloser, error) { return r.Root.Open(name) }
-func (r syncTestRemote) Create(name string) (io.WriteCloser, error) {
+func (r syncTestRemote) CreateExclusive(name string) (sftp.UploadFile, error) {
 	return r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 func (r syncTestRemote) MkdirAll(name string) error        { return r.Root.MkdirAll(name, 0700) }
