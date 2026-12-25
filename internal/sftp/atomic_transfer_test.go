@@ -162,6 +162,31 @@ func TestInstallLocalFileNeverReplacesExistingTarget(t *testing.T) {
 	assertAtomicFileContent(t, target, "old")
 }
 
+func TestRenameLocalNoReplacePreservesExistingTarget(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.txt")
+	target := filepath.Join(dir, "target.txt")
+	if err := os.WriteFile(source, []byte("source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("target"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameLocalNoReplace(source, target); err == nil {
+		t.Fatal("rename should reject an existing target")
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "target" {
+		t.Fatalf("target content = %q, want target", data)
+	}
+	if _, err := os.Stat(source); err != nil {
+		t.Fatalf("source should remain after rejected rename: %v", err)
+	}
+}
+
 func TestCloseInterruptsBlockedOperation(t *testing.T) {
 	remote := newBlockingRemoteFS()
 	client := NewClient(remote)

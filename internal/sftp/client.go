@@ -9,35 +9,42 @@ import (
 	"time"
 )
 
+type fileSource interface {
+	Lstat(string) (os.FileInfo, error)
+	Open(string) (io.ReadCloser, error)
+}
+
 type RemoteFS interface {
+	fileSource
 	io.Closer
 	Getwd() (string, error)
 	Rename(oldPath, newPath string) error
-	Open(path string) (io.ReadCloser, error)
 	Create(path string) (io.WriteCloser, error)
 	Remove(path string) error
 	MkdirAll(path string) error
-	Lstat(path string) (os.FileInfo, error)
 	ReadDirContext(ctx context.Context, path string) ([]os.FileInfo, error)
 	PosixRename(oldPath, newPath string) error
 	HasExtension(name string) (string, bool)
 }
 
+var ErrClientClosed = errors.New("SFTP client is closed")
+
 type Client struct {
 	client    RemoteFS
-	initOnce  sync.Once
 	op        chan struct{}
-	stateMu   sync.RWMutex
-	closed    bool
 	closeOnce sync.Once
+	closing   chan struct{}
 	closeDone chan struct{}
 	closeErr  error
 }
 
 func NewClient(fs RemoteFS) *Client {
-	client := &Client{client: fs}
-	client.initialize()
-	return client
+	return &Client{
+		client:    fs,
+		op:        make(chan struct{}, 1),
+		closing:   make(chan struct{}),
+		closeDone: make(chan struct{}),
+	}
 }
 
 func (s *Client) Close() error {
@@ -47,17 +54,14 @@ func (s *Client) Close() error {
 }
 
 func (s *Client) CloseContext(ctx context.Context) error {
-	s.initialize()
-	s.stateMu.Lock()
-	s.closed = true
-	client := s.client
-	s.stateMu.Unlock()
-
+	if s == nil || s.client == nil {
+		return nil
+	}
 	s.closeOnce.Do(func() {
+		// Reject waiters immediately even when the driver itself is stuck.
+		close(s.closing)
 		go func() {
-			if client != nil {
-				s.closeErr = client.Close()
-			}
+			s.closeErr = s.client.Close()
 			close(s.closeDone)
 		}()
 	})
@@ -70,44 +74,47 @@ func (s *Client) CloseContext(ctx context.Context) error {
 }
 
 func (s *Client) Rename(ctx context.Context, oldPath, newPath string) error {
-	_, done, err := s.beginOperation(ctx)
+	fs, done, err := s.beginOperation(ctx)
 	if err != nil {
 		return err
 	}
 	defer done()
-	if _, err := checkDestination(s.client.Lstat, newPath, false); err != nil {
+	if _, err := checkDestination(fs.Lstat, newPath, false); err != nil {
 		return err
 	}
-	return s.client.Rename(oldPath, newPath)
-}
-
-func (s *Client) initialize() {
-	s.initOnce.Do(func() {
-		s.op = make(chan struct{}, 1)
-		s.closeDone = make(chan struct{})
-	})
+	if err := checkCanceled(ctx); err != nil {
+		return err
+	}
+	return fs.Rename(oldPath, newPath)
 }
 
 func (s *Client) beginOperation(ctx context.Context) (RemoteFS, func(), error) {
-	s.initialize()
 	if err := checkCanceled(ctx); err != nil {
 		return nil, nil, err
+	}
+	if s == nil || s.client == nil {
+		return nil, nil, ErrClientClosed
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	select {
 	case s.op <- struct{}{}:
+	case <-s.closing:
+		return nil, nil, ErrClientClosed
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	}
-	s.stateMu.RLock()
-	client := s.client
-	closed := s.closed
-	s.stateMu.RUnlock()
-	if closed || client == nil {
-		<-s.op
-		return nil, nil, errors.New("SFTP client is closed")
+	// The slot, cancellation and close signal can all become ready together.
+	release := func() { <-s.op }
+	select {
+	case <-s.closing:
+		release()
+		return nil, nil, ErrClientClosed
+	case <-ctx.Done():
+		release()
+		return nil, nil, ctx.Err()
+	default:
+		return s.client, release, nil
 	}
-	return client, func() { <-s.op }, nil
 }

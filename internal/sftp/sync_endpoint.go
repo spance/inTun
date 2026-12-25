@@ -9,8 +9,7 @@ import (
 )
 
 type syncEndpoint interface {
-	Lstat(string) (os.FileInfo, error)
-	Open(string) (io.ReadCloser, error)
+	fileSource
 	MkdirAll(string) error
 	names(context.Context, string) ([]string, error)
 	join(string, string) string

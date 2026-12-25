@@ -36,7 +36,7 @@ func FileEntryKind(entry FileEntry) string {
 	case entry.Mode&fs.ModeIrregular != 0:
 		return "irregular file"
 	default:
-		return "existing target"
+		return fmt.Sprintf("non-regular file (%s)", entry.Mode.Type())
 	}
 }
 
@@ -69,35 +69,9 @@ func isSyncableRegularFile(info os.FileInfo) bool {
 	return info.Mode().IsRegular()
 }
 
-func nonRegularFileReason(info os.FileInfo) string {
+func fileInfoKind(info os.FileInfo) string {
 	if info == nil {
 		return "missing file info"
 	}
-	mode := info.Mode()
-	switch {
-	case info.IsDir():
-		return "directory"
-	case mode&os.ModeSymlink != 0:
-		return "symbolic link"
-	case mode&os.ModeSocket != 0:
-		return "socket"
-	case mode&os.ModeDevice != 0:
-		return "device file"
-	case mode&os.ModeNamedPipe != 0:
-		return "named pipe"
-	case mode&os.ModeIrregular != 0:
-		return "irregular file"
-	default:
-		return fmt.Sprintf("non-regular file (%s)", mode.Type())
-	}
-}
-
-func existingItemKind(info os.FileInfo) string {
-	if info == nil {
-		return "existing target"
-	}
-	if info.Mode().IsRegular() {
-		return "file"
-	}
-	return nonRegularFileReason(info)
+	return FileEntryKind(FileEntry{Mode: info.Mode(), IsDir: info.IsDir()})
 }

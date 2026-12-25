@@ -32,19 +32,7 @@ func (m filePage) preview(focus fileSide, path string) tea.Cmd {
 	return func() tea.Msg {
 		result := sftpPreviewResultMsg{operationID: operationID}
 		if focus == local {
-			if err := ctx.Err(); err != nil {
-				result.err = err
-				return result
-			}
-			data, err := readPreviewBytes(path, 4096)
-			if err != nil {
-				result.err = err
-				return result
-			}
-			result.content = string(data)
-			if isBinaryContent(result.content) {
-				result.content = "[binary file]"
-			}
+			result.content, result.err = sftp.PreviewLocal(ctx, path)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
 		} else {
@@ -76,7 +64,7 @@ func (m filePage) rename(focus fileSide, oldPath, newPath string) tea.Cmd {
 			return result
 		}
 		if focus == local {
-			result.err = renameLocalNoReplace(oldPath, newPath)
+			result.err = sftp.RenameLocalNoReplace(oldPath, newPath)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
 		} else {

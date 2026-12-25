@@ -110,7 +110,7 @@ func (e syncEntry) checkSource(src syncEndpoint) error {
 		return nil
 	}
 	if !isSyncableRegularFile(info) {
-		return fmt.Errorf("source is a %s", nonRegularFileReason(info))
+		return fmt.Errorf("source is a %s", fileInfoKind(info))
 	}
 	if info.Size() != e.size {
 		return errors.New("source size changed since preflight")
@@ -126,7 +126,7 @@ func prepareDirectory(dst syncEndpoint, target string) error {
 	case err != nil:
 		return fmt.Errorf("inspect directory: %w", err)
 	case !info.IsDir():
-		return fmt.Errorf("target exists as %s", existingItemKind(info))
+		return fmt.Errorf("target exists as %s", fileInfoKind(info))
 	default:
 		return nil
 	}

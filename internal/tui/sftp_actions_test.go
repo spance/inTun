@@ -192,21 +192,6 @@ func TestSFTPConfirmRenameLocalSuccess(t *testing.T) {
 	}
 }
 
-func TestReadPreviewBytesLimitsFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "large.txt")
-	if err := os.WriteFile(path, []byte(strings.Repeat("x", 8192)), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	data, err := readPreviewBytes(path, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(data) != 4096 {
-		t.Fatalf("preview length = %d, want 4096", len(data))
-	}
-}
-
 func TestValidateRenameNameRejectsPaths(t *testing.T) {
 	for _, name := range []string{"../x", "dir/file", `dir\file`, ".", "..", " padded"} {
 		if err := validateRenameName(name); err == nil {

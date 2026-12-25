@@ -235,7 +235,7 @@ func TestIsSyncableRegularFile(t *testing.T) {
 	if isSyncableRegularFile(nil) {
 		t.Fatal("nil file info should not be syncable")
 	}
-	if got := nonRegularFileReason(modeInfo{mode: os.ModeSymlink}); got != "symbolic link" {
+	if got := fileInfoKind(modeInfo{mode: os.ModeSymlink}); got != "symbolic link" {
 		t.Fatalf("symlink skip reason = %q", got)
 	}
 }
@@ -371,9 +371,9 @@ func TestNonRegularFileReasonClassifiesCommonTypes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := nonRegularFileReason(modeInfo{mode: tt.mode})
+			got := fileInfoKind(modeInfo{mode: tt.mode})
 			if got != tt.want {
-				t.Fatalf("nonRegularFileReason(%v) = %q, want %q", tt.mode, got, tt.want)
+				t.Fatalf("fileInfoKind(%v) = %q, want %q", tt.mode, got, tt.want)
 			}
 		})
 	}

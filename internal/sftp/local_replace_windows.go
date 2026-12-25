@@ -5,6 +5,10 @@ package sftp
 import "golang.org/x/sys/windows"
 
 func installLocalFile(source, target string) error {
+	return RenameLocalNoReplace(source, target)
+}
+
+func RenameLocalNoReplace(source, target string) error {
 	return moveLocalFile(source, target, windows.MOVEFILE_WRITE_THROUGH)
 }
 

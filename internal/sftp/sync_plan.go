@@ -127,7 +127,7 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 		return errors.New("source is no longer a directory")
 	}
 	if !isSyncableRegularFile(info) && !(info.IsDir() && m.summary.Recursive) {
-		return m.skip(ctx, source, fmt.Errorf("skipped non-regular file: %s", nonRegularFileReason(info)))
+		return m.skip(ctx, source, fmt.Errorf("skipped non-regular file: %s", fileInfoKind(info)))
 	}
 	// A new destination subtree cannot contain any approved overwrites.
 	// Execution still checks each path, including files that appeared later.
@@ -187,6 +187,6 @@ func (m *syncScanner) inspectTarget(target string, directory bool) (bool, error)
 	case directory && info.IsDir(), !directory && isSyncableRegularFile(info):
 		return true, nil
 	default:
-		return false, fmt.Errorf("target exists as %s", existingItemKind(info))
+		return false, fmt.Errorf("target exists as %s", fileInfoKind(info))
 	}
 }

@@ -2,21 +2,58 @@ package sftp
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"unicode/utf8"
 )
 
+const previewLimit = 4096
+
+func PreviewLocal(ctx context.Context, path string) (string, error) {
+	data, err := readPreview(ctx, localSide{}, path)
+	if err != nil {
+		return "", err
+	}
+	if isBinaryBytes(data) {
+		return "[binary file]", nil
+	}
+	return string(data), nil
+}
+
 func (s *Client) Preview(ctx context.Context, path string) (string, error) {
-	_, done, err := s.beginOperation(ctx)
+	fs, done, err := s.beginOperation(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer done()
-
-	r, err := s.client.Open(path)
+	data, err := readPreview(ctx, fs, path)
 	if err != nil {
 		return "", err
+	}
+	if isBinaryBytes(data) {
+		return "[binary] " + http.DetectContentType(data), nil
+	}
+	return string(data), nil
+}
+
+func readPreview(ctx context.Context, src fileSource, path string) ([]byte, error) {
+	if err := checkCanceled(ctx); err != nil {
+		return nil, err
+	}
+	info, err := src.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !isSyncableRegularFile(info) {
+		return nil, fmt.Errorf("cannot preview a %s", fileInfoKind(info))
+	}
+	if err := checkCanceled(ctx); err != nil {
+		return nil, err
+	}
+	r, err := src.Open(path)
+	if err != nil {
+		return nil, err
 	}
 	stopWatching := closeOnCancel(ctx, r)
 	defer func() {
@@ -25,25 +62,26 @@ func (s *Client) Preview(ctx context.Context, path string) (string, error) {
 		}
 	}()
 
-	buf := make([]byte, 4096)
-	if err := checkCanceled(ctx); err != nil {
-		return "", err
+	content := make([]byte, previewLimit)
+	n, err := io.ReadFull(r, content)
+	if canceled := checkCanceled(ctx); canceled != nil {
+		return nil, canceled
 	}
-	n, err := r.Read(buf)
-	if err != nil && err != io.EOF {
-		return "", err
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
 	}
-
-	content := buf[:n]
-	if !isBinaryBytes(content) {
-		return string(content), nil
+	content = content[:n]
+	// A partial UTF-8 sequence at the byte limit is not binary data.
+	if len(content) == previewLimit {
+		last := len(content) - 1
+		for last > 0 && !utf8.RuneStart(content[last]) {
+			last--
+		}
+		if !utf8.FullRune(content[last:]) {
+			content = content[:last]
+		}
 	}
-
-	if n > 0 {
-		return "[binary] " + http.DetectContentType(content), nil
-	}
-
-	return "[binary file]", nil
+	return content, nil
 }
 
 func isBinaryBytes(data []byte) bool {

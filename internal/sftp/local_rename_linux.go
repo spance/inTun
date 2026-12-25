@@ -1,9 +1,9 @@
 //go:build linux
 
-package tui
+package sftp
 
 import "golang.org/x/sys/unix"
 
-func renameLocalNoReplace(source, target string) error {
+func RenameLocalNoReplace(source, target string) error {
 	return unix.Renameat2(unix.AT_FDCWD, source, unix.AT_FDCWD, target, unix.RENAME_NOREPLACE)
 }

@@ -117,7 +117,7 @@ func checkDestination(lstat func(string) (os.FileInfo, error), target string, re
 	case !replace:
 		return nil, ErrOverwriteConfirmationRequired
 	case !isSyncableRegularFile(info):
-		return nil, fmt.Errorf("destination is a %s", nonRegularFileReason(info))
+		return nil, fmt.Errorf("destination is a %s", fileInfoKind(info))
 	default:
 		return info, nil
 	}
