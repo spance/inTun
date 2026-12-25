@@ -28,11 +28,6 @@ func (t *Tunnel) beginStart(cancel context.CancelFunc) (uint64, detachedRuntime,
 	t.cancel = cancel
 	t.status = StatusConnecting
 	t.failure = nil
-	t.uploadBase = t.uploadBytes
-	t.downloadBase = t.downloadBytes
-	t.lastConnUpload = 0
-	t.lastConnDownload = 0
-	t.resetMetrics()
 	return t.generation, previous, nil
 }
 
@@ -49,83 +44,66 @@ func (t *Tunnel) installConnection(generation uint64, conn session.Connection) b
 // A delayed callback can neither revive a stopped run nor replace its terminal error.
 func (t *Tunnel) transition(generation uint64, state session.State) time.Time {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.deleted || t.generation != generation || t.conn == nil || t.status == StatusError {
+	if t.deleted || t.generation != generation || (t.status != StatusRunning && t.status != StatusConnecting) {
+		t.mu.Unlock()
 		return time.Time{}
 	}
 	var connectedAt time.Time
-	if t.status == StatusConnecting && !state.ReadyAt.IsZero() {
+	if t.status == StatusConnecting && t.conn != nil && !state.ReadyAt.IsZero() {
 		t.status = StatusRunning
 		t.lastSample = state.ReadyAt
 		connectedAt = state.ReadyAt
 	}
-	if state.Failure != nil {
-		t.status = StatusError
-		t.failure = state.Failure
-		t.resetMetrics()
+	if state.Failure == nil {
+		t.mu.Unlock()
+		return connectedAt
 	}
+	t.status = StatusError
+	failure := *state.Failure
+	t.failure = &failure
+	previous := t.detachRuntimeLocked()
+	t.mu.Unlock()
+	t.stopDetachedRuntime(previous)
 	return connectedAt
 }
 
-func (t *Tunnel) stopRuntime(status Status, failure *session.Failure) detachedRuntime {
+func (t *Tunnel) stopRuntime(permanent bool) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	previous := t.detachRuntimeLocked()
 	t.generation++
-	t.status = status
-	t.failure = failure
-	t.resetMetrics()
-	return previous
-}
-
-func (t *Tunnel) deleteRuntime() detachedRuntime {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	previous := t.detachRuntimeLocked()
-	t.generation++
-	t.deleted = true
+	t.deleted = t.deleted || permanent
 	t.status = StatusStopped
 	t.failure = nil
-	t.resetMetrics()
-	return previous
+	t.mu.Unlock()
+	t.stopDetachedRuntime(previous)
 }
 
 func (t *Tunnel) detachRuntimeLocked() detachedRuntime {
 	previous := detachedRuntime{
 		cancel:       t.cancel,
 		conn:         t.conn,
-		lastUpload:   t.lastConnUpload,
-		lastDownload: t.lastConnDownload,
+		lastUpload:   t.upload.last,
+		lastDownload: t.download.last,
 	}
 	t.cancel = nil
 	t.conn = nil
+	t.resetMetrics()
 	return previous
 }
 
-func (t *Tunnel) captureDetachedTotals(runtime detachedRuntime) {
+// Stop may invoke the observer, so transport calls must run outside t.mu.
+func (t *Tunnel) stopDetachedRuntime(runtime detachedRuntime) {
+	if runtime.cancel != nil {
+		runtime.cancel()
+	}
 	if runtime.conn == nil {
 		return
 	}
+	_ = runtime.conn.Stop()
 	up, down := runtime.conn.GetStats()
-	deltaUp := max(0, up-runtime.lastUpload)
-	deltaDown := max(0, down-runtime.lastDownload)
-
+	// Another run can already be sampling; never change its rate or baseline.
 	t.mu.Lock()
-	t.uploadBytes += deltaUp
-	t.downloadBytes += deltaDown
-	t.uploadBase += deltaUp
-	t.downloadBase += deltaDown
+	t.upload.total += byteDelta(up, runtime.lastUpload)
+	t.download.total += byteDelta(down, runtime.lastDownload)
 	t.mu.Unlock()
-}
-
-func (t *Tunnel) setFailure(generation uint64, failure *session.Failure) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.deleted || generation != 0 && t.generation != generation {
-		return false
-	}
-	t.status = StatusError
-	t.failure = failure
-	t.resetMetrics()
-	return true
 }

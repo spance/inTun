@@ -1,7 +1,6 @@
 package platform
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,17 +17,8 @@ func NewExecutor() session.Executor {
 }
 
 func (e *SSHExecutor) Connect(authCtx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (session.Connection, error) {
-	baseCtx := context.Background()
-	authCopy := session.AuthContext{}
-	if authCtx != nil {
-		authCopy = *authCtx
-		if authCtx.Cancel != nil {
-			baseCtx = authCtx.Cancel
-		}
-	}
-	conn := newSSHConnection(baseCtx)
-	authCopy.Cancel = conn.ctx
-	go e.connect(conn, &authCopy, cfg, spec)
+	conn := newSSHConnection(authCtx.Context())
+	go e.connect(conn, authCtx.WithContext(conn.ctx), cfg, spec)
 
 	return conn, nil
 }
@@ -60,7 +50,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cf
 	var upstream *ssh.Client
 	for index := range cfg.ProxyJumps {
 		jumpCfg := cfg.ProxyJumps[index]
-		jump, dialErr := e.dialSSHClient(conn.ctx, auth, &jumpCfg, knownHosts, upstream)
+		jump, dialErr := e.dialSSHClient(auth, &jumpCfg, knownHosts, upstream)
 		if dialErr != nil {
 			conn.fail(session.WrapFailure(session.FailureSSHConnection, "proxy jump", fmt.Errorf("ProxyJump %s: %w", jumpCfg.Host, dialErr)))
 			return
@@ -71,7 +61,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cf
 		upstream = jump
 	}
 
-	client, err := e.dialSSHClient(conn.ctx, auth, cfg, knownHosts, upstream)
+	client, err := e.dialSSHClient(auth, cfg, knownHosts, upstream)
 	if err != nil {
 		conn.fail(session.WrapFailure(session.FailureSSHConnection, "connect", fmt.Errorf("%s: %w", cfg.Host, err)))
 		return

@@ -406,7 +406,7 @@ func TestManagerGetReturnsMatchingTunnel(t *testing.T) {
 }
 
 func TestTunnelGetSnapshotReturnsAtomicStats(t *testing.T) {
-	tun := &Tunnel{uploadBytes: 123, downloadBytes: 456}
+	tun := &Tunnel{upload: trafficMeter{total: 123}, download: trafficMeter{total: 456}}
 
 	got := tun.Snapshot()
 	if got.UploadBytes != 123 || got.DownloadBytes != 456 {

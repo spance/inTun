@@ -50,31 +50,24 @@ type Snapshot struct {
 }
 
 type Tunnel struct {
-	id            int
-	name          string
-	sshConfig     session.SSHConfig
-	hasSSHConfig  bool
-	forward       session.ForwardSpec
-	status        Status
-	conn          session.Connection
-	failure       *session.Failure
-	createdAt     time.Time
-	uploadBytes   int64
-	downloadBytes int64
-	uploadSpeed   int64
-	downloadSpeed int64
-	latency       time.Duration
-	latencyKnown  bool
+	id           int
+	name         string
+	sshConfig    session.SSHConfig
+	hasSSHConfig bool
+	forward      session.ForwardSpec
+	status       Status
+	conn         session.Connection
+	failure      *session.Failure
+	createdAt    time.Time
+	upload       trafficMeter
+	download     trafficMeter
+	latency      time.Duration
 
-	generation       uint64
-	cancel           context.CancelFunc
-	uploadBase       int64
-	downloadBase     int64
-	lastSample       time.Time
-	lastConnUpload   int64
-	lastConnDownload int64
-	deleted          bool
-	mu               sync.RWMutex
+	generation uint64
+	cancel     context.CancelFunc
+	lastSample time.Time
+	deleted    bool
+	mu         sync.RWMutex
 }
 
 func (t *Tunnel) ID() int {
@@ -116,11 +109,11 @@ func (t *Tunnel) Snapshot() Snapshot {
 		Error:         failure.Error(),
 		Failure:       failure,
 		CreatedAt:     t.createdAt,
-		UploadBytes:   t.uploadBytes,
-		DownloadBytes: t.downloadBytes,
-		UploadSpeed:   t.uploadSpeed,
-		DownloadSpeed: t.downloadSpeed,
+		UploadBytes:   t.upload.total,
+		DownloadBytes: t.download.total,
+		UploadSpeed:   t.upload.rate,
+		DownloadSpeed: t.download.rate,
 		Latency:       t.latency,
-		LatencyKnown:  t.latencyKnown,
+		LatencyKnown:  t.latency > 0,
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -82,25 +83,9 @@ func (m *Manager) CreateWithProtocol(name string, cfg *session.SSHConfig, tunnel
 }
 
 func (m *Manager) startTunnel(t *Tunnel) error {
-	executor := m.executor
-	authCtx := m.authCtx
-	if executor == nil {
-		err := errors.New("no tunnel executor configured")
-		t.setFailure(0, session.NewFailure(session.FailureSSHConnection, "start", err))
-		return err
-	}
-
-	baseCtx := context.Background()
-	authCopy := session.AuthContext{}
-	if authCtx != nil {
-		authCopy = *authCtx
-		if authCtx.Cancel != nil {
-			baseCtx = authCtx.Cancel
-		}
-	}
-	runCtx, cancel := context.WithCancel(baseCtx)
-	authCopy.Cancel = runCtx
-	authCopy.TunnelID = t.ID()
+	runCtx, cancel := context.WithCancel(m.authCtx.Context())
+	auth := m.authCtx.WithContext(runCtx)
+	auth.TunnelID = t.ID()
 
 	generation, previous, err := t.beginStart(cancel)
 	if err != nil {
@@ -109,18 +94,18 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 	}
 	t.stopDetachedRuntime(previous)
 
-	cfg := t.SSHConfig()
-	conn, err := executor.Connect(&authCopy, cfg, t.ForwardSpec())
-	if err != nil {
-		cancel()
-		failure := session.WrapFailure(session.FailureSSHConnection, "connect", err)
-		t.setFailure(generation, failure)
-		return err
+	var conn session.Connection
+	if m.executor == nil {
+		err = errors.New("no tunnel executor configured")
+	} else {
+		conn, err = m.executor.Connect(auth, t.SSHConfig(), t.ForwardSpec())
+		if err == nil && conn == nil {
+			err = errors.New("executor returned a nil connection")
+		}
 	}
-	if conn == nil {
-		cancel()
-		err = errors.New("executor returned a nil connection")
-		t.setFailure(generation, session.NewFailure(session.FailureSSHConnection, "connect", err))
+	if err != nil {
+		failure := session.WrapFailure(session.FailureSSHConnection, "connect", err)
+		t.transition(generation, session.State{Failure: failure})
 		return err
 	}
 	if !t.installConnection(generation, conn) {
@@ -139,8 +124,7 @@ func (m *Manager) Stop(id int) error {
 	if t == nil {
 		return fmt.Errorf("tunnel %d not found", id)
 	}
-	runtime := t.stopRuntime(StatusStopped, nil)
-	t.stopDetachedRuntime(runtime)
+	t.stopRuntime(false)
 	return nil
 }
 
@@ -158,7 +142,7 @@ func (m *Manager) Delete(id int) error {
 	for i, t := range m.tunnels {
 		if t.ID() == id {
 			removed = t
-			m.tunnels = append(m.tunnels[:i], m.tunnels[i+1:]...)
+			m.tunnels = slices.Delete(m.tunnels, i, i+1)
 			break
 		}
 	}
@@ -166,28 +150,19 @@ func (m *Manager) Delete(id int) error {
 	if removed == nil {
 		return fmt.Errorf("tunnel %d not found", id)
 	}
-	runtime := removed.deleteRuntime()
-	removed.stopDetachedRuntime(runtime)
+	removed.stopRuntime(true)
 	return nil
 }
 
-func (m *Manager) StopAll() {
+func (m *Manager) members() []*Tunnel {
 	m.mu.RLock()
-	tunnels := append([]*Tunnel(nil), m.tunnels...)
-	m.mu.RUnlock()
-	for _, t := range tunnels {
-		runtime := t.stopRuntime(StatusStopped, nil)
-		t.stopDetachedRuntime(runtime)
-	}
+	defer m.mu.RUnlock()
+	return slices.Clone(m.tunnels)
 }
 
-func (t *Tunnel) stopDetachedRuntime(runtime detachedRuntime) {
-	if runtime.cancel != nil {
-		runtime.cancel()
-	}
-	if runtime.conn != nil {
-		_ = runtime.conn.Stop()
-		t.captureDetachedTotals(runtime)
+func (m *Manager) StopAll() {
+	for _, t := range m.members() {
+		t.stopRuntime(false)
 	}
 }
 
@@ -211,9 +186,7 @@ func (m *Manager) Get(id int) (Snapshot, bool) {
 }
 
 func (m *Manager) List() []Snapshot {
-	m.mu.RLock()
-	tunnels := append([]*Tunnel(nil), m.tunnels...)
-	m.mu.RUnlock()
+	tunnels := m.members()
 	snapshots := make([]Snapshot, 0, len(tunnels))
 	for _, t := range tunnels {
 		snapshots = append(snapshots, t.Snapshot())
@@ -222,10 +195,7 @@ func (m *Manager) List() []Snapshot {
 }
 
 func (m *Manager) Sample(now time.Time) {
-	m.mu.RLock()
-	tunnels := append([]*Tunnel(nil), m.tunnels...)
-	m.mu.RUnlock()
-	for _, t := range tunnels {
+	for _, t := range m.members() {
 		t.refreshStats(now)
 	}
 }
@@ -236,8 +206,7 @@ func (m *Manager) GetSFTPClient(id int) (sftp.RemoteFS, error) {
 		return nil, fmt.Errorf("tunnel %d not found", id)
 	}
 	t.mu.RLock()
-	status := t.status
-	conn := t.conn
+	status, conn, generation := t.status, t.conn, t.generation
 	t.mu.RUnlock()
 	if status != StatusRunning {
 		return nil, fmt.Errorf("tunnel %d is not running", id)
@@ -246,5 +215,19 @@ func (m *Manager) GetSFTPClient(id int) (sftp.RemoteFS, error) {
 	if !ok {
 		return nil, fmt.Errorf("tunnel %d does not support SFTP", id)
 	}
-	return sc.NewSFTPClient()
+	fs, err := sc.NewSFTPClient()
+	if err != nil {
+		return nil, err
+	}
+	// Opening the subsystem can outlive a stop or restart of the same ID.
+	t.mu.RLock()
+	current := t.status == StatusRunning && t.generation == generation
+	t.mu.RUnlock()
+	if !current {
+		if fs != nil {
+			_ = fs.Close()
+		}
+		return nil, fmt.Errorf("tunnel %d changed while opening SFTP: %w", id, context.Canceled)
+	}
+	return fs, nil
 }

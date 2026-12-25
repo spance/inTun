@@ -43,7 +43,7 @@ func (w *handshakeWatch) start(ctx context.Context, conn net.Conn, cancel contex
 	}
 }
 
-func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
+func (e *SSHExecutor) dialSSHClient(authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
 	if cfg == nil || cfg.Host == "" {
 		return nil, errors.New("no host specified")
 	}
@@ -52,12 +52,12 @@ func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *session.AuthCo
 		port = "22"
 	}
 	var watch handshakeWatch
+	ctx := authCtx.Context()
 	handshakeCtx, finish := context.WithCancelCause(ctx)
 	defer finish(nil)
-	auth := *authCtx
-	auth.Cancel = handshakeCtx
-	auth.Prompt = watch.wrap(authCtx.Prompt)
-	authMethods, authClosers, err := e.getAuthMethods(cfg, &auth, auth.TunnelID)
+	auth := authCtx.WithContext(handshakeCtx)
+	auth.Prompt = watch.wrap(auth.Prompt)
+	authMethods, authClosers, err := e.getAuthMethods(cfg, auth, auth.TunnelID)
 	defer closeAll(authClosers)
 	if err != nil {
 		return nil, fmt.Errorf("authentication methods: %w", err)
@@ -70,7 +70,7 @@ func (e *SSHExecutor) dialSSHClient(ctx context.Context, authCtx *session.AuthCo
 		User: cfg.User,
 		Auth: authMethods,
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			return knownHosts.VerifyHostKey(&auth, auth.TunnelID, cfg.Host, port, key)
+			return knownHosts.VerifyHostKey(auth, auth.TunnelID, cfg.Host, port, key)
 		},
 	}
 	addr := net.JoinHostPort(cfg.Host, port)

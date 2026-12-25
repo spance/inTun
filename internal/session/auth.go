@@ -54,6 +54,16 @@ func (c *AuthContext) Context() context.Context {
 	return context.Background()
 }
 
+// WithContext isolates per-run and per-handshake changes from the parent.
+func (c *AuthContext) WithContext(ctx context.Context) *AuthContext {
+	var child AuthContext
+	if c != nil {
+		child = *c
+	}
+	child.Cancel = ctx
+	return &child
+}
+
 type Prompter func(context.Context, AuthRequest) (AuthResponse, error)
 
 // Prompts serializes interaction at the terminal. The caller owns the request lifetime.

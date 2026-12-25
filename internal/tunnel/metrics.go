@@ -2,10 +2,30 @@ package tunnel
 
 import "time"
 
+type trafficMeter struct {
+	total, last, rate int64
+}
+
+// Transport counters are per connection and may reset independently.
+func byteDelta(current, last int64) int64 {
+	if current < last {
+		return max(0, current)
+	}
+	return current - last
+}
+
+func (m *trafficMeter) sample(current int64, elapsed time.Duration) {
+	delta := byteDelta(current, m.last)
+	m.total += delta
+	m.last = current
+	m.rate = int64(float64(delta) / elapsed.Seconds())
+}
+
 func (t *Tunnel) resetMetrics() {
 	t.lastSample = time.Time{}
-	t.uploadSpeed, t.downloadSpeed = 0, 0
-	t.latency, t.latencyKnown = 0, false
+	t.upload = trafficMeter{total: t.upload.total}
+	t.download = trafficMeter{total: t.download.total}
+	t.latency = 0
 }
 
 func (t *Tunnel) refreshStats(now time.Time) {
@@ -31,22 +51,7 @@ func (t *Tunnel) refreshStats(now time.Time) {
 		return
 	}
 	t.lastSample = now
-	if up < t.lastConnUpload {
-		t.uploadBase = t.uploadBytes
-		t.lastConnUpload = 0
-	}
-	if down < t.lastConnDownload {
-		t.downloadBase = t.downloadBytes
-		t.lastConnDownload = 0
-	}
-	deltaUp := up - t.lastConnUpload
-	deltaDown := down - t.lastConnDownload
-	t.uploadBytes = t.uploadBase + up
-	t.downloadBytes = t.downloadBase + down
-	t.uploadSpeed = max(0, int64(float64(deltaUp)*float64(time.Second)/float64(interval)))
-	t.downloadSpeed = max(0, int64(float64(deltaDown)*float64(time.Second)/float64(interval)))
-	t.lastConnUpload = up
-	t.lastConnDownload = down
+	t.upload.sample(up, interval)
+	t.download.sample(down, interval)
 	t.latency = latency
-	t.latencyKnown = latency > 0
 }
