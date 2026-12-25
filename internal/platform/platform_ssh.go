@@ -26,26 +26,17 @@ func (e *SSHExecutor) Connect(authCtx *session.AuthContext, cfg *session.SSHConf
 			baseCtx = authCtx.Cancel
 		}
 	}
-	runCtx, cancel := context.WithCancel(baseCtx)
-	authCopy.Cancel = runCtx
-	conn := &SSHConnection{
-		authCtx: &authCopy,
-		cancel:  cancel,
-	}
-
-	go e.connect(conn, cfg, spec)
+	conn := newSSHConnection(baseCtx)
+	authCopy.Cancel = conn.ctx
+	go e.connect(conn, &authCopy, cfg, spec)
 
 	return conn, nil
 }
 
-func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec session.ForwardSpec) {
-	if conn.authCtx != nil && conn.authCtx.Cancel != nil {
-		select {
-		case <-conn.authCtx.Cancel.Done():
-			conn.fail(session.NewFailure(session.FailureCancelled, "connect", context.Canceled))
-			return
-		default:
-		}
+func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) {
+	if err := conn.ctx.Err(); err != nil {
+		conn.fail(session.NewFailure(session.FailureCancelled, "connect", err))
+		return
 	}
 	if err := spec.Validate(); err != nil {
 		conn.fail(session.NewFailure(session.FailureInvalidForward, "validate", err))
@@ -66,43 +57,28 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 		conn.fail(session.NewFailure(session.FailureKnownHosts, "load host keys", err))
 		return
 	}
-	conn.knownHosts = knownHosts
-
-	var (
-		upstream *ssh.Client
-		jumps    []*ssh.Client
-	)
+	var upstream *ssh.Client
 	for index := range cfg.ProxyJumps {
 		jumpCfg := cfg.ProxyJumps[index]
-		jump, dialErr := e.dialSSHClient(conn.authCtx.Cancel, conn.authCtx, &jumpCfg, knownHosts, upstream)
+		jump, dialErr := e.dialSSHClient(conn.ctx, auth, &jumpCfg, knownHosts, upstream)
 		if dialErr != nil {
-			closeSSHClients(jumps)
 			conn.fail(session.WrapFailure(session.FailureSSHConnection, "proxy jump", fmt.Errorf("ProxyJump %s: %w", jumpCfg.Host, dialErr)))
 			return
 		}
-		jumps = append(jumps, jump)
+		if !conn.attachClient(jump, true) {
+			return
+		}
 		upstream = jump
 	}
 
-	client, err := e.dialSSHClient(conn.authCtx.Cancel, conn.authCtx, cfg, knownHosts, upstream)
+	client, err := e.dialSSHClient(conn.ctx, auth, cfg, knownHosts, upstream)
 	if err != nil {
-		closeSSHClients(jumps)
 		conn.fail(session.WrapFailure(session.FailureSSHConnection, "connect", fmt.Errorf("%s: %w", cfg.Host, err)))
 		return
 	}
-	conn.mu.Lock()
-	if conn.exited {
-		conn.mu.Unlock()
-		_ = client.Close()
-		closeSSHClients(jumps)
+	if !conn.attachClient(client, false) {
 		return
 	}
-	conn.client = client
-	conn.keepaliveStop = make(chan struct{})
-	for _, jump := range jumps {
-		conn.forwards = append(conn.forwards, jump)
-	}
-	conn.mu.Unlock()
 
 	go conn.sendKeepalive()
 
@@ -119,12 +95,6 @@ func (e *SSHExecutor) connect(conn *SSHConnection, cfg *session.SSHConfig, spec 
 		}
 		conn.fail(session.NewFailure(session.FailureSSHConnectionLost, "wait", err))
 	}()
-}
-
-func closeSSHClients(clients []*ssh.Client) {
-	for index := len(clients) - 1; index >= 0; index-- {
-		_ = clients[index].Close()
-	}
 }
 
 func closeAll(closers []io.Closer) {

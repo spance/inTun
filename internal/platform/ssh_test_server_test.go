@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,9 +19,10 @@ import (
 )
 
 type testSSHServer struct {
-	listener net.Listener
-	root     string
-	done     chan struct{}
+	listener          net.Listener
+	root              string
+	done              chan struct{}
+	ignoreCancelReply atomic.Bool
 }
 
 func startTestSSHServer(t *testing.T, root string) *testSSHServer {
@@ -93,7 +95,7 @@ func (s *testSSHServer) handleConn(conn net.Conn, config *ssh.ServerConfig) {
 	go func() {
 		_ = sshConn.Wait()
 	}()
-	go handleGlobalRequests(sshConn, reqs)
+	go s.handleGlobalRequests(sshConn, reqs)
 	for newChan := range chans {
 		switch newChan.ChannelType() {
 		case "session":
@@ -122,7 +124,7 @@ type forwardedTCPIPPayload struct {
 	OriginPort uint32
 }
 
-func handleGlobalRequests(conn ssh.Conn, reqs <-chan *ssh.Request) {
+func (s *testSSHServer) handleGlobalRequests(conn ssh.Conn, reqs <-chan *ssh.Request) {
 	var listeners []net.Listener
 	defer func() {
 		for _, listener := range listeners {
@@ -131,6 +133,9 @@ func handleGlobalRequests(conn ssh.Conn, reqs <-chan *ssh.Request) {
 	}()
 
 	for req := range reqs {
+		if req.Type == "cancel-tcpip-forward" && s.ignoreCancelReply.Load() {
+			continue
+		}
 		switch req.Type {
 		case "keepalive@openssh.org":
 			if req.WantReply {

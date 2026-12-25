@@ -21,7 +21,8 @@ func (c *SSHConnection) sendKeepalive() {
 	defer ticker.Stop()
 	for {
 		select {
-		case <-c.keepaliveStop:
+		case <-c.ctx.Done():
+			c.fail(session.NewFailure(session.FailureCancelled, "keepalive", c.ctx.Err()))
 			return
 		case <-ticker.C:
 			if err := c.probe(); err != nil {
@@ -48,13 +49,10 @@ func (c *SSHConnection) sendKeepaliveRequest() (time.Duration, error) {
 	c.keepaliveMu.Lock()
 	defer c.keepaliveMu.Unlock()
 
-	c.mu.RLock()
-	if c.exited || c.client == nil {
-		c.mu.RUnlock()
+	client := c.activeClient()
+	if client == nil {
 		return 0, fmt.Errorf("connection not available")
 	}
-	client := c.client
-	c.mu.RUnlock()
 	return sendGlobalRequestWithTimeout(client, client.Close, sshKeepaliveTimeout)
 }
 

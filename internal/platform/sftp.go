@@ -25,10 +25,8 @@ func (remoteFS) Disconnected(err error) bool {
 }
 
 func (c *SSHConnection) NewSFTPClient() (sftp.RemoteFS, error) {
-	c.mu.RLock()
-	client, exited := c.client, c.exited
-	c.mu.RUnlock()
-	if exited || client == nil {
+	client := c.activeClient()
+	if client == nil {
 		return nil, errors.New("SSH_CONNECTION_LOST: connection not available")
 	}
 	remote, err := driver.NewClient(client)

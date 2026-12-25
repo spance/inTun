@@ -92,10 +92,10 @@ func TestSSHExecutorConnectsThroughProxyJump(t *testing.T) {
 	waitForSSHConnectionReady(t, conn)
 
 	conn.mu.RLock()
-	forwardCount := len(conn.forwards)
+	jumps, forwards := len(conn.jumps), len(conn.forwards)
 	conn.mu.RUnlock()
-	if forwardCount < 2 {
-		t.Fatalf("forward resources = %d, want jump client and dynamic listener", forwardCount)
+	if jumps != 1 || forwards != 1 {
+		t.Fatalf("got %d jumps and %d forwards, want one of each", jumps, forwards)
 	}
 }
 

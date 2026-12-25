@@ -19,11 +19,8 @@ const udpRelayReadyTimeout = 10 * time.Second
 type udpForwarder struct{}
 
 func (udpForwarder) Start(conn *SSHConnection, spec session.ForwardSpec) error {
-	conn.mu.RLock()
-	client := conn.client
-	exited := conn.exited
-	conn.mu.RUnlock()
-	if exited || client == nil {
+	client := conn.activeClient()
+	if client == nil {
 		return session.NewFailure(session.FailureUDPRelay, "start UDP", fmt.Errorf("SSH connection not available"))
 	}
 

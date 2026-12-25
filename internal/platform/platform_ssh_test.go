@@ -85,8 +85,8 @@ func TestSSHConnectionStateHelpers(t *testing.T) {
 	if conn.IsRunning() {
 		t.Fatal("setError should mark connection not running")
 	}
-	if len(conn.forwards) != 1 {
-		t.Fatalf("forward count = %d, want 1", len(conn.forwards))
+	if len(conn.forwards) != 0 {
+		t.Fatal("failed connection retained its forward")
 	}
 	if err := conn.Stop(); err != nil {
 		t.Fatal(err)
@@ -103,14 +103,14 @@ func TestSSHConnectionStateHelpers(t *testing.T) {
 }
 
 func TestSSHConnectionRejectsForwardAfterStop(t *testing.T) {
-	conn := &SSHConnection{keepaliveStop: make(chan struct{})}
+	conn := newSSHConnection(t.Context())
 	if err := conn.Stop(); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-conn.keepaliveStop:
+	case <-conn.ctx.Done():
 	default:
-		t.Fatal("Stop should close keepalive channel")
+		t.Fatal("Stop should cancel the connection lifetime")
 	}
 	closer := &countingCloser{}
 	if conn.addForward(closer) {
@@ -206,7 +206,7 @@ func TestDynamicForwardReturnsFailureWithoutSSHClient(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		(&SSHConnection{}).handleDynamicForward(server)
+		newSSHConnection(t.Context()).handleDynamicForward(server)
 		close(done)
 	}()
 
@@ -250,7 +250,7 @@ func TestDynamicForwardRejectsUnsupportedCommand(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		(&SSHConnection{}).handleDynamicForward(server)
+		newSSHConnection(t.Context()).handleDynamicForward(server)
 		close(done)
 	}()
 
@@ -323,10 +323,11 @@ func TestProxyTCPTransfersBothDirections(t *testing.T) {
 }
 
 func TestStartLocalAndDynamicForwardListeners(t *testing.T) {
-	exec := &SSHExecutor{}
-
-	localConn := &SSHConnection{}
-	exec.startLocalForward(localConn, "127.0.0.1:0", "80")
+	exec := tcpForwarder{}
+	localConn := newSSHConnection(t.Context())
+	if err := exec.Start(localConn, session.ForwardSpec{Type: session.Local, LocalAddr: "127.0.0.1:0", RemoteAddr: "80"}); err != nil {
+		t.Fatal(err)
+	}
 	if got := localConn.Error(); got != "" {
 		t.Fatalf("local forward error = %q, want none", got)
 	}
@@ -337,8 +338,10 @@ func TestStartLocalAndDynamicForwardListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dynamicConn := &SSHConnection{}
-	exec.startDynamicForward(dynamicConn, "127.0.0.1:0")
+	dynamicConn := newSSHConnection(t.Context())
+	if err := exec.Start(dynamicConn, session.ForwardSpec{Type: session.Dynamic, LocalAddr: "127.0.0.1:0"}); err != nil {
+		t.Fatal(err)
+	}
 	if got := dynamicConn.Error(); got != "" {
 		t.Fatalf("dynamic forward error = %q, want none", got)
 	}
@@ -357,8 +360,8 @@ func TestStartLocalForwardReportsListenFailure(t *testing.T) {
 	}
 	defer listener.Close()
 
-	conn := &SSHConnection{}
-	err = (&SSHExecutor{}).startLocalForward(conn, listener.Addr().String(), "80")
+	conn := newSSHConnection(t.Context())
+	err = (tcpForwarder{}).Start(conn, session.ForwardSpec{Type: session.Local, LocalAddr: listener.Addr().String(), RemoteAddr: "80"})
 
 	if err == nil || !strings.Contains(err.Error(), "LISTEN_FAILED") {
 		t.Fatalf("local forward error = %v, want LISTEN_FAILED", err)

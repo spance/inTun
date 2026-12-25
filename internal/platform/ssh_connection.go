@@ -13,6 +13,9 @@ import (
 )
 
 type SSHConnection struct {
+	ctx           context.Context
+	cancel        context.CancelFunc
+	jumps         []*ssh.Client
 	client        *ssh.Client
 	state         session.State
 	observe       func(session.State)
@@ -23,22 +26,47 @@ type SSHConnection struct {
 	forwards      []io.Closer
 	totalUpload   atomic.Int64
 	totalDownload atomic.Int64
-	knownHosts    *KnownHosts
-	authCtx       *session.AuthContext
-	cancel        context.CancelFunc
-	keepaliveStop chan struct{}
 	keepaliveMu   sync.Mutex
 }
 
 var sshLog = logging.Default().With("component", "ssh")
 
+func newSSHConnection(parent context.Context) *SSHConnection {
+	ctx, cancel := context.WithCancel(parent)
+	return &SSHConnection{ctx: ctx, cancel: cancel}
+}
+
+func (c *SSHConnection) attachClient(client *ssh.Client, jump bool) bool {
+	c.mu.Lock()
+	if c.exited {
+		c.mu.Unlock()
+		_ = client.Close()
+		return false
+	}
+	if jump {
+		c.jumps = append(c.jumps, client)
+	} else {
+		c.client = client
+	}
+	c.mu.Unlock()
+	return true
+}
+
+func (c *SSHConnection) activeClient() *ssh.Client {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.exited {
+		return nil
+	}
+	return c.client
+}
+
 func (c *SSHConnection) Stop() error {
 	var err error
 	c.stopOnce.Do(func() {
 		c.mu.Lock()
-		keepaliveStop := c.keepaliveStop
-		forwards := append([]io.Closer(nil), c.forwards...)
-		client := c.client
+		jumps, client, forwards := c.jumps, c.client, c.forwards
+		c.jumps, c.client, c.forwards = nil, nil, nil
 		c.exited = true
 		c.observe = nil
 		c.mu.Unlock()
@@ -46,15 +74,15 @@ func (c *SSHConnection) Stop() error {
 		if c.cancel != nil {
 			c.cancel()
 		}
-		if keepaliveStop != nil {
-			close(keepaliveStop)
-		}
-		for _, f := range forwards {
-			_ = f.Close()
+		// Close the physical transport first. A remote listener's Close
+		// otherwise waits for a cancel-tcpip-forward reply from a lost peer.
+		for _, jump := range jumps {
+			_ = jump.Close()
 		}
 		if client != nil {
 			err = client.Close()
 		}
+		closeAll(forwards)
 	})
 	return err
 }
