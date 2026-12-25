@@ -133,7 +133,7 @@ Directory sync skips symbolic links, special files and inaccessible entries, the
 
 ### Requirements
 
-- Go 1.26.11+ to build from source
+- Go 1.26.12+ to build from source
 - SSH agent, SSH key, or password authentication
 - SSH config file at `~/.ssh/config` (optional, for host discovery)
 - SSH server with SFTP subsystem enabled (only required for the SFTP manager)

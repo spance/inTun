@@ -2,7 +2,7 @@
 
 ## Project Identity
 - **Purpose**: Interactive SSH Tunnel manager with TUI interface, cross-platform, pure Go implementation
-- **Language**: Go 1.26.11+
+- **Language**: Go 1.26.12+
 - **UI Framework**: Bubble Tea v2 + Bubbles v2 + Lip Gloss v2
 - **SSH Implementation**: golang.org/x/crypto/ssh (no external ssh/ssh.exe dependencies)
 
