@@ -27,7 +27,7 @@ internal/
   │   ├── health.go            # Independent SSH keepalive and cached RTT
   │   ├── sftp.go              # SFTP driver adapter and connection-loss classification
   │   ├── forward_dispatch.go  # Forwarder selection for TCP and UDP implementations
-  │   ├── forward.go           # Local/Remote/Dynamic TCP forwarding
+  │   ├── forward.go           # Shared TCP accept loop, cancellable sockets and per-mode routing
   │   ├── socks5.go            # Stream-exact SOCKS5 parser with IPv4/domain/IPv6 support
   │   ├── auth.go              # Agent, private key/passphrase, password, and keyboard-interactive auth
   │   ├── agent_socket_*.go    # Unix socket / Windows named-pipe SSH agent adapters
@@ -35,7 +35,7 @@ internal/
   │   ├── udp_forward_runtime.go # Shared UDP relay process lifecycle and failure propagation
   │   ├── udp_frame_transport.go # UDP payload accounting over the framed transport
   │   ├── bounded_buffer.go    # Bounded relay diagnostics captured from remote sessions
-  │   ├── known_hosts.go       # Host key verification, VerifyHostKey() with host:port format
+  │   ├── known_hosts.go       # Host key verification and serialized recheck before append
   │   └── counted_conn.go      # Traffic counting wrapper for net.Conn
   ├── testutil/
   │   └── platform.go          # MockConnection + MockExecutor shared only by tests
@@ -49,6 +49,7 @@ internal/
   │   └── monitor.go           # Synchronous statistics sampling at 1s intervals, no network I/O
   ├── sftp/
   │   ├── client.go            # Context-aware serialized SFTP operation lifecycle
+  │   ├── preview.go           # Shared, bounded regular-file previews for both panels
   │   ├── atomic_transfer.go   # Temporary-file writes and atomic local/remote replacement
   │   ├── sync_endpoint.go     # Local and remote filesystem operations
   │   ├── sync_plan.go         # Session-bound immutable file and directory manifests
@@ -101,10 +102,9 @@ internal/
 1. Manager.Create()/CreateWithProtocol() builds a ForwardSpec -> executor.Connect()
 2. SSHExecutor.Connect() receives the resolved config and connects to each jump and destination
 3. HostKeyCallback wraps VerifyHostKey() with original host:port
-4. VerifyHostKey() uses knownhosts callback with "host:port" format (required!)
-5. On unknown host: handleUnknownHost() sends AuthRequest to TUI via channel
-6. TUI prompts user, response sent back via Response channel
-7. On accept: Add() appends to ~/.ssh/known_hosts, reloads callback
+4. VerifyHostKey() reads ~/.ssh/known_hosts and passes the configured host:port to the verifier
+5. Only unknown keys trigger an AuthContext.Request() prompt. Changed keys and unreadable or malformed files fail verification.
+6. After approval, Add() rechecks the file, skips an identical entry, rejects a conflict and appends only a new key
 
 ### Connection Health
 - TCP keepalive: 30s interval via net.Dialer.KeepAlive
@@ -113,19 +113,20 @@ internal/
 - No ping-fail-count based detection (removed due to false positives)
 
 ### Thread Safety
-- **SSHConnection**: mu protects client, forwards, exited, state and observer; addForward() rejects and closes late forwards after Stop
+- **SSHConnection**: Stop cancels the run's TCP sockets and dials, then closes jump and destination transports before listeners. Late clients and forwards are closed on arrival.
 - **Tunnel**: private mutable runtime state; external consumers receive immutable `Snapshot` values
-- **Manager**: generation IDs and per-run contexts reject late Connect results after Stop/Delete/Restart; Delete is terminal even for stale references
+- **Manager**: generation IDs and per-run contexts reject late Connect and SFTP open results after Stop/Delete/Restart. Delete is terminal even for stale references.
 - **Monitor**: calls Sampler.Sample() synchronously; readiness and failures arrive separately via Connection.Observe()
-- **KnownHosts**: RWMutex on callback access
+- **KnownHosts**: an in-process RWMutex serializes recheck and append across tunnels. No lock is held during user prompts or shared with external SSH processes.
 - **Auth requests**: one Tea command receives from session.Prompts; cancellation dismisses only the matching prompt
-- **SFTP Client**: a context-aware operation gate serializes work; CloseContext can interrupt a blocked operation
+- **SFTP Client**: a context-aware operation gate serializes work. CloseContext releases queued callers with ErrClientClosed before waiting for the driver to close.
 - **SFTP ProgressInfo**: RWMutex protects transfer progress; TUI reads via Snapshot()
 - **SFTP commands**: Tea commands capture their inputs, never a mutable page reference. Navigation and transfer have separate generations, each result consumed at most once. An automatic refresh waits for pending navigation.
 - **SFTP exit**: cancellation is immediate and client close runs asynchronously. Leaving the list cancels a pending open; a late client is closed without switching screens.
 
 ### Statistics
 - Interval: 1 second (monitor tick)
+- TX and RX deltas handle counter resets independently. Failure, stop, restart and deletion settle the detached connection once without changing the next run's rates.
 - RTT: sampled from the SSH keepalive cache, independent of monitor ticks
 - Speed: ↑/↓ prefix, TX/RX for totals
 - Format units: KB, MB only (no B)
@@ -177,7 +178,7 @@ internal/
 - Recursive sync skips links, non-regular or unreadable entries; cancellation or session loss aborts the operation
 - File commits use temporary files and no-replace installation; newly appeared destinations are never overwritten without a fresh confirmation
 - Rename accepts basename-only names and rejects path separators, `.` and `..`
-- Preview reads the first 4KB of a file
+- Both panels preview regular files only, up to 4 KiB. An incomplete UTF-8 character at the limit is omitted.
 - Transfer progress is shown in a drawer; transfer results stay in a shared modal until the user confirms with Enter/Esc
 - Exiting SFTP with `q`/Esc cancels active work, invalidates pending results, and closes the client asynchronously
 
@@ -219,10 +220,9 @@ internal/
 ## Known Limitations
 - SOCKS5 dynamic proxy: no-auth only
 - Single auth request at a time (queue-based)
-- Host key format in known_hosts must be "host:port" for proper matching
+- Pass host:port to the knownhosts verifier; use knownhosts.Line for the on-disk format
 - Remote TCP listen requires `GatewayPorts yes` on the server for non-loopback addresses; Remote UDP has separate process-owned listener semantics described above
 - One tunnel owns one protocol; offering TCP and UDP on the same numeric port requires two tunnels
-- SFTP preview is intentionally capped at the first 4KB
 
 ## Debugging
 - Set `INTUN_LOG` env var to a file path for SSH connection diagnostics

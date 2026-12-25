@@ -18,7 +18,7 @@ Interactive SSH Tunnel - A cross-platform SSH tunnel manager with a rich TUI int
 - **Real-time Monitoring**: Live upload/download statistics (TX/RX), transfer speeds, and latency
 - **OpenSSH Configuration**: Resolves aliases, wildcards, `Include`, multiple identities, `IdentityAgent`, `IdentitiesOnly`, and `ProxyJump`
 - **Host Discovery**: Search aliases, addresses, users, and `#!! GroupLabels`; direct `user@host:port` entry works without a config file
-- **Interactive Host Key Verification**: Accept or reject unknown host keys with visual feedback
+- **Interactive Host Key Verification**: Review unknown fingerprints before connecting. inTun rechecks `known_hosts` before saving an approved key and rejects conflicting keys.
 - **Complete Authentication Flow**: SSH agent, unencrypted/encrypted private keys, password, and keyboard-interactive prompts
 - **Connection Health**: SSH/TCP keepalive with automatic reconnection prompts on connection loss
 - **Remote Tunnel LAN Targets**: Supports `ip:port` format for both local target and remote listen address
@@ -123,7 +123,7 @@ SFTP screen:
 | `s` | Sync selected file in the active panel's direction |
 | `r` | Recursively sync selected directory after confirmation |
 | `n` | Rename selected item |
-| `v` | Preview selected file |
+| `v` | Preview up to 4 KiB of a regular file (no symlinks or special files) |
 | `q` / `Esc` | Close preview or exit SFTP |
 | `Enter` / `Esc` | Acknowledge transfer result notices |
 
@@ -172,7 +172,7 @@ Supported fields:
 - **Forward Model**: One direction/protocol specification per tunnel, dispatched to independent TCP or UDP implementations
 - **UDP Relay**: Versioned, length-delimited UDP frames multiplexed through an SSH session, with per-client associations and idle cleanup
 - **UDP Roles**: `PeerRelay` owns the listener and peer associations; `TargetRelay` owns one target socket per association. Local and Remote modes swap which side runs each role
-- **Statistics**: 1s interval sampling, 5s interval ping, TX/RX totals with ↑↓ speed indicators
+- **Statistics**: Sample rates every second and probe SSH every 5 seconds. TX/RX totals include the final sample on disconnect and carry over across reconnects.
 - **TUI Architecture**: Domain state groups, typed asynchronous commands, stale-result IDs, viewport-based tunnel lists, and acknowledged modal results
 - **SFTP Safety**: Atomic temporary-file replacement, path-scoped overwrite approval, no-replace rename, session-bound immutable sync plans, and context-aware cancellation
 
