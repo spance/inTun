@@ -3,12 +3,70 @@ package tunnel
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/testutil"
 )
+
+type testSFTPConnection struct {
+	*testutil.MockConnection
+	client sftp.RemoteFS
+	err    error
+}
+
+func (c *testSFTPConnection) NewSFTPClient() (sftp.RemoteFS, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.client, nil
+}
+
+func TestManagerGetSFTPClient(t *testing.T) {
+	wantClient := &struct{ sftp.RemoteFS }{}
+	conn := &testSFTPConnection{MockConnection: testutil.NewMockConnection(), client: wantClient}
+	m := newTestManager(testutil.NewMockExecutor())
+	m.tunnels = append(m.tunnels, &Tunnel{id: 1, status: StatusRunning, conn: conn})
+
+	got, err := m.GetSFTPClient(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != wantClient {
+		t.Fatalf("GetSFTPClient = %#v, want %#v", got, wantClient)
+	}
+}
+
+func TestManagerGetSFTPClientRejectsInvalidStates(t *testing.T) {
+	m := newTestManager(testutil.NewMockExecutor())
+	m.tunnels = append(m.tunnels,
+		&Tunnel{id: 1, status: StatusStopped, conn: &testSFTPConnection{MockConnection: testutil.NewMockConnection()}},
+		&Tunnel{id: 2, status: StatusRunning, conn: testutil.NewMockConnection()},
+		&Tunnel{id: 3, status: StatusRunning, conn: &testSFTPConnection{MockConnection: testutil.NewMockConnection(), err: fmt.Errorf("sftp failed")}},
+	)
+
+	tests := []struct {
+		id   int
+		want string
+	}{
+		{id: 1, want: "is not running"},
+		{id: 2, want: "does not support SFTP"},
+		{id: 3, want: "sftp failed"},
+		{id: 99, want: "not found"},
+	}
+
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("id-%d", tt.id), func(t *testing.T) {
+			_, err := m.GetSFTPClient(tt.id)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("GetSFTPClient(%d) error = %v, want containing %q", tt.id, err, tt.want)
+			}
+		})
+	}
+}
 
 func TestTunnelOwnsProfile(t *testing.T) {
 	m := newTestManager(testutil.NewMockExecutor())

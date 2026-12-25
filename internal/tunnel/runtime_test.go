@@ -3,12 +3,147 @@ package tunnel
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
 )
+
+func TestDeleteRejectsLateConnectionResult(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	conn := testutil.NewMockConnection()
+	exec := testutil.NewMockExecutor()
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
+		close(started)
+		<-release
+		return conn, nil
+	}
+	m := newTestManager(exec)
+
+	createDone := make(chan error, 1)
+	go func() {
+		_, err := m.Create("late", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		createDone <- err
+	}()
+	<-started
+	if err := m.Delete(1); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-createDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("late Create error = %v, want context cancellation", err)
+	}
+	if len(m.List()) != 0 {
+		t.Fatal("deleted tunnel was restored by a late connection")
+	}
+	if conn.IsRunning() {
+		t.Fatal("late connection was not stopped")
+	}
+}
+
+func TestDeletedTunnelCannotBeStartedThroughStaleReference(t *testing.T) {
+	exec := testutil.NewMockExecutor()
+	m := newTestManager(exec)
+	tun, err := m.Create("deleted", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Delete(tun.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.startTunnel(tun); !errors.Is(err, errTunnelDeleted) {
+		t.Fatalf("start deleted tunnel error = %v, want %v", err, errTunnelDeleted)
+	}
+	if got := exec.GetCallCount(); got != 1 {
+		t.Fatalf("Connect called %d times, want only the initial create", got)
+	}
+}
+
+func TestRestartSupersedesBlockedConnectionGeneration(t *testing.T) {
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstConn := testutil.NewMockConnection()
+	secondConn := testutil.NewMockConnection()
+	exec := testutil.NewMockExecutor()
+	var call atomic.Int32
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
+		if call.Add(1) == 1 {
+			close(firstStarted)
+			<-releaseFirst
+			return firstConn, nil
+		}
+		return secondConn, nil
+	}
+	m := newTestManager(exec)
+
+	createDone := make(chan error, 1)
+	go func() {
+		_, err := m.Create("restart", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		createDone <- err
+	}()
+	<-firstStarted
+	if err := m.Restart(1); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseFirst)
+	if err := <-createDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("superseded Create error = %v", err)
+	}
+	snapshot, ok := m.Get(1)
+	if !ok || snapshot.Status != StatusRunning {
+		t.Fatalf("restart snapshot = %#v", snapshot)
+	}
+	if firstConn.IsRunning() {
+		t.Fatal("superseded connection was not stopped")
+	}
+	if !secondConn.IsRunning() {
+		t.Fatal("current connection was stopped")
+	}
+}
+
+func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	prompts := make(session.Prompts, 1)
+	authCtx := &session.AuthContext{Prompt: prompts.Ask}
+	exec := testutil.NewMockExecutor()
+	exec.ConnectContextFn = func(ctx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
+		close(started)
+		_, err := ctx.Request(session.AuthRequest{ID: ctx.TunnelID})
+		close(cancelled)
+		return nil, err
+	}
+	m := NewManager(Dependencies{Executor: exec, Auth: authCtx})
+
+	createDone := make(chan error, 1)
+	go func() {
+		_, err := m.Create("cancel", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		createDone <- err
+	}()
+	<-started
+	req := <-prompts
+	if err := m.Stop(1); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("connect context was not cancelled")
+	}
+	<-createDone
+	select {
+	case <-req.Done:
+		if req.ID != 1 {
+			t.Fatalf("cancelled auth request id=%d", req.ID)
+		}
+	default:
+		t.Fatal("auth prompt cancellation was not requested")
+	}
+}
 
 func TestLateFinalCountersDoNotChangeNewRunRate(t *testing.T) {
 	exec := testutil.NewMockExecutor()

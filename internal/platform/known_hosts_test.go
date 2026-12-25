@@ -2,16 +2,137 @@ package platform
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spance/intun/internal/session"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+func TestNewKnownHostsCreatesFileAndAcceptsUnknownHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	kh, err := NewKnownHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := testPublicKey(t)
+	reqCh := make(chan session.AuthRequest, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		req := <-reqCh
+		if req.ID != 42 || req.Type != session.AuthRequestHostKey || req.Host != "example.com:2222" {
+			req.Response <- session.AuthResponse{}
+			return
+		}
+		req.Response <- session.AuthResponse{Accept: true}
+	}()
+
+	err = kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Cancel: ctx, Timeout: time.Second}, 42, "example.com", "2222", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	knownHostsPath := filepath.Join(home, ".ssh", "known_hosts")
+	data, err := os.ReadFile(knownHostsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[example.com]:2222") {
+		t.Fatalf("known_hosts entry = %q, want bracketed non-standard port", string(data))
+	}
+	if err := kh.VerifyHostKey(nil, 42, "example.com", "2222", key); err != nil {
+		t.Fatalf("saved host key should verify without prompt: %v", err)
+	}
+}
+
+func TestKnownHostsRejectsUnknownHost(t *testing.T) {
+	kh := &KnownHosts{path: filepath.Join(t.TempDir(), "known_hosts")}
+	if err := os.WriteFile(kh.path, []byte{}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	key := testPublicKey(t)
+	reqCh := make(chan session.AuthRequest, 1)
+
+	go func() {
+		req := <-reqCh
+		req.Response <- session.AuthResponse{Accept: false}
+	}()
+
+	err := kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Timeout: time.Second}, 7, "reject.example", "22", key)
+	if err == nil || !strings.Contains(err.Error(), "host key rejected") {
+		t.Fatalf("reject error = %v, want host key rejected", err)
+	}
+}
+
+func TestKnownHostsFormatsIPv6PromptWithPort(t *testing.T) {
+	kh := &KnownHosts{path: filepath.Join(t.TempDir(), "known_hosts")}
+	if err := os.WriteFile(kh.path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	key := testPublicKey(t)
+	reqCh := make(chan session.AuthRequest, 1)
+	go func() {
+		req := <-reqCh
+		if req.Host != "[2001:db8::1]:22" {
+			req.Response <- session.AuthResponse{Accept: false}
+			return
+		}
+		req.Response <- session.AuthResponse{Accept: true}
+	}()
+
+	if err := kh.VerifyHostKey(&session.AuthContext{Prompt: session.Prompts(reqCh).Ask, Timeout: time.Second}, 8, "2001:db8::1", "22", key); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(kh.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "2001:db8::1 ssh-ed25519") {
+		t.Fatalf("known_hosts entry does not contain normalized IPv6: %q", data)
+	}
+}
+
+func TestKnownHostsRequiresAuthContextForUnknownHost(t *testing.T) {
+	kh := &KnownHosts{path: filepath.Join(t.TempDir(), "known_hosts")}
+	key := testPublicKey(t)
+
+	err := kh.VerifyHostKey(nil, 1, "missing.example", "", key)
+	if err == nil || !strings.Contains(err.Error(), "HOST_KEY_UNKNOWN") {
+		t.Fatalf("VerifyHostKey error = %v, want HOST_KEY_UNKNOWN", err)
+	}
+	if err := kh.Add("", key); err == nil {
+		t.Fatal("Add should reject empty hostnames")
+	}
+	if err := kh.Add("unknown", key); err == nil {
+		t.Fatal("Add should reject unknown hostnames")
+	}
+}
+
+func testPublicKey(t *testing.T) ssh.PublicKey {
+	t.Helper()
+
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer.PublicKey()
+}
 
 func TestHostApprovalRechecksKeysSavedDuringPrompt(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
