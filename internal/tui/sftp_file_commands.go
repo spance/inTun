@@ -15,11 +15,14 @@ type sftpPreviewResultMsg struct {
 
 type sftpRenameResultMsg struct {
 	operationID int
+	focus       fileSide
+	name        string
 	err         error
 }
 
 type sftpRefreshResultMsg struct {
 	operationID int
+	selectNames [2]string
 	localFiles  []sftp.FileEntry
 	remoteFiles []sftp.FileEntry
 	localErr    error
@@ -51,14 +54,14 @@ func (m filePage) previewed(msg sftpPreviewResultMsg) {
 	} else {
 		m.drawer.text = msg.content
 	}
-	m.drawer.kind = previewDrawer
+	m.drawer.kind, m.drawer.offset = previewDrawer, 0
 }
 
 func (m filePage) rename(focus fileSide, oldPath, newPath string) tea.Cmd {
 	operationID, ctx := m.begin("Renaming")
 	client := m.client
 	return func() tea.Msg {
-		result := sftpRenameResultMsg{operationID: operationID}
+		result := sftpRenameResultMsg{operationID: operationID, focus: focus, name: focus.base(newPath)}
 		if err := ctx.Err(); err != nil {
 			result.err = err
 			return result
@@ -82,16 +85,23 @@ func (m filePage) renamed(msg sftpRenameResultMsg) tea.Cmd {
 		m.setStatusMsg(fmt.Sprintf("Rename failed: %v", msg.err))
 		return nil
 	}
-	return m.refresh()
+	return m.refreshSelecting(msg.focus, msg.name)
 }
 
 func (m filePage) refresh() tea.Cmd {
+	return m.refreshSelecting(m.focus, "")
+}
+
+// The next listing owns the renamed entry. Keep the old slice immutable
+// while the read is pending, without copying a potentially large directory.
+func (m filePage) refreshSelecting(side fileSide, name string) tea.Cmd {
 	operationID, ctx := m.begin("Refreshing")
 	client := m.client
 	localDir := m.panels[local].dir
 	remoteDir := m.panels[remote].dir
 	return func() tea.Msg {
 		result := sftpRefreshResultMsg{operationID: operationID}
+		result.selectNames[side] = name
 		result.localFiles, result.localErr = sftp.ReadLocalDir(localDir)
 		if client == nil {
 			result.remoteErr = fmt.Errorf("SFTP client is not connected")
@@ -107,10 +117,10 @@ func (m filePage) refreshed(msg sftpRefreshResultMsg) {
 		return
 	}
 	if msg.localErr == nil {
-		m.panels[local].files = msg.localFiles
+		m.panels[local].replaceListing(msg.localFiles, msg.selectNames[local])
 	}
 	if msg.remoteErr == nil {
-		m.panels[remote].files = msg.remoteFiles
+		m.panels[remote].replaceListing(msg.remoteFiles, msg.selectNames[remote])
 	}
 	if msg.localErr != nil || msg.remoteErr != nil {
 		detail := "Refresh failed"

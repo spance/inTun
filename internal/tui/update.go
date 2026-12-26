@@ -18,6 +18,15 @@ func checkTerminalSize() tea.Msg {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	layer := m.inputLayer()
+	cmd := m.dispatch(msg)
+	if layer != m.inputLayer() {
+		m.modalOffset = 0
+	}
+	return m, cmd
+}
+
+func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -25,24 +34,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.width != msg.width || m.height != msg.height {
 			m.resize(msg.width, msg.height)
 		}
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
+		if m.tooSmall() {
+			return m.handleResizeKeys(msg)
+		}
 		return m.handleKeyPress(msg)
 	case tea.PasteMsg:
-		if m.auth.current != nil {
-			m.auth.paste(msg.Content)
-		} else if !m.confirmQuit && !m.statusConfirm {
-			cmd := m.create.paste(m.screen, msg)
-			if m.screen == ScreenInputHost || m.screen == ScreenInputPort {
-				m.err = nil
-			}
-			return m, cmd
+		if m.tooSmall() {
+			return nil
 		}
-		return m, nil
+		return m.paste(msg)
 	case spinner.TickMsg:
-		cmd := m.filePage().spin(msg, m.filePageVisible())
-		return m, cmd
+		return m.filePage().spin(msg, m.filePageVisible())
 	case tickMsg:
-		m.list.sample()
+		// The monitor publishes once per second; UI ticks also drive
+		// half-second notifications and the transfer rate display.
+		if m.lastTrafficSample.IsZero() || msg.at.Sub(m.lastTrafficSample) >= time.Second {
+			m.list.sample()
+			m.lastTrafficSample = msg.at
+		}
 		if !m.statusConfirm && m.statusTicks > 0 {
 			m.statusTicks--
 			if m.statusTicks == 0 {
@@ -50,38 +60,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		spin := m.filePage().tick(m.filePageVisible())
-		return m, tea.Batch(
-			spin,
-			tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
-				return tickMsg{}
-			}),
-			checkTerminalSize,
-		)
+		return tea.Batch(spin, nextTick(), checkTerminalSize)
 	case authRequestMsg:
-		cmd := m.auth.show(m.cancelCtx, msg.request)
-		return m, cmd
+		return m.auth.show(m.cancelCtx, msg.request)
 	case authExpiredMsg:
-		cmd := m.auth.dismiss(m.cancelCtx, msg.response)
-		return m, cmd
+		return m.auth.dismiss(m.cancelCtx, msg.response)
 	case sftpOpenResultMsg:
 		if m.screen != ScreenMain {
 			if msg.Client != m.files.client {
-				return m, closeFileClient(msg.Client)
+				return closeFileClient(msg.Client)
 			}
-			return m, nil
+			return nil
 		}
 		opened, cmd := m.filePage().opened(msg)
 		if opened {
 			m.screen = ScreenSFTP
+			m.showHelp = false
 		}
-		return m, cmd
+		return cmd
 	default:
 		if m.screen == ScreenSFTP {
-			cmd := m.filePage().update(msg)
-			return m, cmd
+			return m.filePage().update(msg)
 		}
 	}
-	return m, nil
+	return nil
 }
 
 func (m *Model) resize(width, height int) {
@@ -93,5 +95,5 @@ func (m *Model) resize(width, height int) {
 }
 
 func (m *Model) filePageVisible() bool {
-	return m.screen == ScreenSFTP && m.auth.current == nil && !m.confirmQuit && m.statusMsg == ""
+	return m.screen == ScreenSFTP && !m.tooSmall() && m.inputLayer() == pageLayer
 }

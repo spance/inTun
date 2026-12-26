@@ -2,6 +2,7 @@ package tui
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/spance/intun/internal/sftp"
 )
@@ -34,10 +35,38 @@ func (s fileSide) parent(dir string) string {
 	return sftp.RemoteDir(dir)
 }
 
+func (s fileSide) base(path string) string {
+	if s == local {
+		return filepath.Base(path)
+	}
+	return sftp.RemoteBase(path)
+}
+
 type filePanel struct {
 	dir    string
 	files  []sftp.FileEntry
 	cursor selection // index zero is the parent directory
+}
+
+func (p *filePanel) selectName(name string) {
+	if name == "" {
+		return
+	}
+	for i, entry := range p.files {
+		if entry.Name == name {
+			p.cursor.index = i + 1
+			return
+		}
+	}
+}
+
+func (p *filePanel) replaceListing(files []sftp.FileEntry, name string) {
+	if name == "" {
+		entry, _ := p.selected()
+		name = entry.Name
+	}
+	p.files = files
+	p.selectName(name)
 }
 
 func (p filePanel) selected() (sftp.FileEntry, bool) {
@@ -64,7 +93,12 @@ func (p filePage) selectedEntry() (sftp.FileEntry, bool) {
 }
 
 func (p filePage) fitPanels() {
-	visible := p.layout().listRows
+	layout := p.layout()
+	visible := layout.listRows
+	if p.drawer.kind == previewDrawer {
+		total := strings.Count(p.drawer.text, "\n") + 1
+		p.drawer.offset = min(p.drawer.offset, max(0, total-layout.previewRows))
+	}
 	for i := range p.panels {
 		panel := &p.panels[i]
 		panel.cursor.fit(len(panel.files)+1, visible)

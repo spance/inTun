@@ -2,7 +2,7 @@ package tui
 
 const (
 	sftpFrameRows           = 2 // top bar and shortcuts
-	sftpPanelRowsAroundList = 5 // two borders, title, breadcrumb and rule
+	sftpPanelRowsAroundList = 5 // two borders, title, breadcrumb and columns
 	sftpRenameDrawerRows    = 3
 	sftpTransferDrawerRows  = 4
 	sftpLoadingDrawerRows   = 3

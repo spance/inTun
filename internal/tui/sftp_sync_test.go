@@ -84,6 +84,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	updated, cmd = m.Update(keyMsg("s"))
 	m = runCommandChain(t, updated.(Model), cmd)
 	assertSyncPrompt(t, m, "LOCAL -> REMOTE  UPLOAD", "OVERWRITE FILE", "remote/file")
+	assertCompactOverwrite(t, m, "LOCAL -> REMOTE  UPLOAD")
 	m = updateModel(m, keyEsc())
 	if m.files.pending != nil || m.files.transfer.active || m.screen != ScreenSFTP {
 		t.Fatal("cancel should dismiss only the confirmation")
@@ -97,6 +98,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	updated, cmd = m.Update(keyMsg("s"))
 	m = runCommandChain(t, updated.(Model), cmd)
 	assertSyncPrompt(t, m, "REMOTE -> LOCAL  DOWNLOAD", "OVERWRITE FILE", "remote/file")
+	assertCompactOverwrite(t, m, "REMOTE -> LOCAL  DOWNLOAD")
 	if got, err := os.ReadFile(path); err != nil || string(got) != "changed" {
 		t.Fatal("download wrote before approval")
 	}
@@ -148,6 +150,21 @@ func TestSFTPDirectoryPlanConfirmationAndStaleResults(t *testing.T) {
 	m = updateModel(m, stale)
 	if m.files.pending != nil || m.files.transfer.active || m.screen != ScreenMain {
 		t.Fatal("stale plan reopened the session")
+	}
+}
+
+func assertCompactOverwrite(t *testing.T, m Model, direction string) {
+	t.Helper()
+	m.resize(32, 8)
+	body := checkedPage(t, m)
+	for _, label := range []string{"Confirm Overwrite", direction, "Enter Overwrite", "Esc Cancel"} {
+		if !strings.Contains(body, label) {
+			t.Fatalf("missing %q in narrow confirmation:\n%s", label, body)
+		}
+	}
+	m = updateModel(m, keyPgDown())
+	if page := checkedPage(t, m); page == body || !strings.Contains(page, "Enter Overwrite") || m.files.pending == nil {
+		t.Fatalf("scrolling changed the confirmation or hid its actions:\n%s", page)
 	}
 }
 

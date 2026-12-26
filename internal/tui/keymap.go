@@ -9,14 +9,19 @@ func binding(label, description string, keys ...string) key.Binding {
 	return key.NewBinding(key.WithKeys(keys...), key.WithHelp(label, description))
 }
 
+var navigateKeys = binding("↑↓", "Navigate", "up", "k", "down", "j", "pgup", "pgdown", "home", "end")
+
 var fileKeys = struct {
 	Close, Switch, Navigate, Open  key.Binding
 	Sync, SyncDir, Preview, Rename key.Binding
 	Confirm, Cancel, ClosePreview  key.Binding
+	Parent, Refresh                key.Binding
 }{
 	Close:        binding("q", "Close", "q", "esc"),
 	Switch:       binding("Tab", "Switch", "tab"),
-	Navigate:     binding("↑↓", "Navigate", "up", "k", "down", "j", "pgup", "pgdown"),
+	Navigate:     navigateKeys,
+	Parent:       binding("Backspace", "Parent", "backspace"),
+	Refresh:      binding("Ctrl+R", "Refresh", "ctrl+r"),
 	Open:         binding("Enter", "Open", "enter"),
 	Sync:         binding("s", "Sync"),
 	SyncDir:      binding("r", "Sync Dir"),

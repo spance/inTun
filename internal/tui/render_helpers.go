@@ -63,6 +63,9 @@ func renderHeight(height int) int {
 }
 
 func fitLine(line string, width int) string {
+	if width < 1 {
+		return ""
+	}
 	if lipgloss.Width(line) > width {
 		line = truncateANSI(line, width)
 	}
@@ -71,6 +74,14 @@ func fitLine(line string, width int) string {
 		line += strings.Repeat(" ", padding)
 	}
 	return line
+}
+
+// Anchor a complete trailing field before fitting the flexible leading text.
+func splitLine(left, right string, width int) string {
+	if lipgloss.Width(right) > width {
+		return fitLine(left, width)
+	}
+	return fitLine(left, width-lipgloss.Width(right)) + right
 }
 
 func truncateANSI(s string, max int) string {
@@ -154,19 +165,27 @@ func formatBytes(b int64) string {
 	return fmt.Sprintf("%.2f KB", float64(b)/float64(KB))
 }
 
+func bytesWithin(value int64, cells int) string {
+	text := formatBytes(value)
+	if len(text) <= cells {
+		return text
+	}
+	text = strings.ReplaceAll(text, " ", "")
+	if len(text) <= cells {
+		return text
+	}
+	mb := float64(value) / (1024 * 1024)
+	if text = fmt.Sprintf("%.3gMB", mb); len(text) <= cells {
+		return text
+	}
+	return fmt.Sprintf("%.0eMB", mb)
+}
+
 func formatTransferSpeed(bytesPerSec int64) string {
 	if bytesPerSec >= 1024*1024 {
 		return fmt.Sprintf("%.1fMB/s", float64(bytesPerSec)/(1024*1024))
 	}
 	return fmt.Sprintf("%.1fKB/s", float64(bytesPerSec)/1024)
-}
-
-func formatSpeed(bytes int64, dir string) string {
-	return fmt.Sprintf("%s%s/s", dir, formatBytes(bytes))
-}
-
-func formatTotal(bytes int64, dir string) string {
-	return fmt.Sprintf("%s%s", dir, formatBytes(bytes))
 }
 
 func min(a, b int) int {

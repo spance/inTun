@@ -69,5 +69,10 @@ func (m filePage) navigated(msg sftpNavigateResultMsg) {
 		}
 		return
 	}
-	m.panels[msg.focus] = filePanel{dir: msg.path, files: msg.files}
+	previous := m.panels[msg.focus].dir
+	panel := filePanel{dir: msg.path, files: msg.files}
+	if msg.path == msg.focus.parent(previous) && msg.path != previous {
+		panel.selectName(msg.focus.base(previous))
+	}
+	m.panels[msg.focus] = panel
 }

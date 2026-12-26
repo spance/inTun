@@ -240,7 +240,7 @@ func TestTunnelListActionsTargetSnapshotID(t *testing.T) {
 		}
 		controls := &listControlsStub{items: []tunnel.Snapshot{{ID: 7}, target}}
 		list := newTunnelList(controls)
-		list.key("j")
+		list.move("j", 120, 20)
 		result := list.key(tc.key)
 		if !result.handled || result.notice != "" || result.open != nil || controls.action != tc.action || controls.id != target.ID {
 			t.Errorf("key=%q status=%s got %s(%d) result=%+v", tc.key, tc.status, controls.action, controls.id, result)
@@ -252,7 +252,7 @@ func TestTunnelListCommitsOnlySuccessfulDelete(t *testing.T) {
 	controls := &listControlsStub{items: []tunnel.Snapshot{{ID: 41}, {ID: 72, Status: tunnel.StatusRunning, UploadSpeed: 32}}}
 	list := newTunnelList(controls)
 	list.sample()
-	list.key("down")
+	list.move("down", 120, 20)
 	if result := list.key("f"); result.open == nil || result.open.ID != 72 {
 		t.Fatal("SFTP did not get the selected snapshot")
 	}

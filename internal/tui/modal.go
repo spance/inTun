@@ -4,11 +4,14 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type ModalView struct {
-	content string
-	width   int
+	content        string
+	width          int
+	title, actions string
+	rows           []string
 }
 
 type ModalSeverity int
@@ -71,30 +74,30 @@ func overlayCentered(base string, modal ModalView, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-func renderModal(screenWidth int, body string, modalWidth int) ModalView {
-	if modalWidth <= 0 {
-		modalWidth = min(64, screenWidth-8)
+func modalFrame(screenWidth, preferred int) lipgloss.Style {
+	if preferred <= 0 {
+		preferred = 72
 	}
-	maxWidth := screenWidth - 4
-	if modalWidth > maxWidth {
-		modalWidth = maxWidth
+	width, padding := min(preferred, screenWidth-4), 2
+	if screenWidth < 44 {
+		// Keep even the longer download direction on one line at 32 columns.
+		width, padding = screenWidth, 1
 	}
-	if modalWidth < 40 {
-		modalWidth = screenWidth - 4
-	}
-
-	style := lipgloss.NewStyle().
-		Width(modalWidth).
+	return lipgloss.NewStyle().
+		Width(width).
 		Border(uiBorder()).
 		BorderForegroundBlend(colorWarning, colorAccent2).
-		Padding(1, 2)
-	contentWidth := modalWidth - style.GetHorizontalFrameSize()
-	if contentWidth < 1 {
-		contentWidth = 1
-	}
-	lines := make([]string, 0, len(strings.Split(body, "\n")))
-	for _, line := range strings.Split(body, "\n") {
-		lines = append(lines, fitLine(line, contentWidth))
+		Padding(1, padding)
+}
+
+func renderModal(screenWidth int, body string, modalWidth int) ModalView {
+	return drawModal(modalFrame(screenWidth, modalWidth), strings.Split(body, "\n"))
+}
+
+func drawModal(style lipgloss.Style, lines []string) ModalView {
+	contentWidth := max(1, style.GetWidth()-style.GetHorizontalFrameSize())
+	for i, line := range lines {
+		lines[i] = fitLine(line, contentWidth)
 	}
 	rendered := style.Render(strings.Join(lines, "\n"))
 	return ModalView{
@@ -104,39 +107,79 @@ func renderModal(screenWidth int, body string, modalWidth int) ModalView {
 }
 
 func renderModalSpec(width int, spec ModalSpec) ModalView {
-	var b strings.Builder
-	b.WriteString(modalTitleStyle(spec.Severity).Render(safeInline(spec.Title)))
-	b.WriteString("\n")
-
-	if len(spec.Body) > 0 || len(spec.Fields) > 0 {
-		b.WriteString("\n")
-	}
-	for _, line := range spec.Body {
+	frame := modalFrame(width, spec.Width)
+	inner := max(1, frame.GetWidth()-frame.GetHorizontalFrameSize())
+	title := modalTitleStyle(spec.Severity).Render(truncate(spec.Title, inner-2))
+	var rows []string
+	for i, line := range spec.Body {
 		if line == "" {
-			b.WriteString("\n")
 			continue
 		}
-		b.WriteString(selectedStyle.Render(safeInline(line)))
-		b.WriteString("\n")
+		style := shortcutStyle
+		if i == 0 {
+			style = selectedStyle
+		}
+		for _, part := range strings.Split(ansi.HardwrapWc(safeInline(line), inner, true), "\n") {
+			rows = append(rows, style.Render(part))
+		}
 	}
 	for _, field := range spec.Fields {
-		b.WriteString(accentStyle.Bold(true).Render(safeInline(field.Label) + ": "))
-		b.WriteString(safeInline(field.Value))
-		b.WriteString("\n")
+		label := accentStyle.Bold(true).Render(safeInline(field.Label) + ": ")
+		value := safeInline(field.Value)
+		if lipgloss.Width(label)+lipgloss.Width(value) <= inner {
+			rows = append(rows, label+value)
+		} else {
+			rows = append(rows, label)
+			rows = append(rows, strings.Split(ansi.HardwrapWc(value, inner, true), "\n")...)
+		}
 	}
-	if len(spec.Actions) > 0 {
-		b.WriteString("\n")
-		b.WriteString(shortcutStyle.Render(renderModalActions(spec.Actions)))
+	actions := renderModalActions(spec.Actions)
+	if lipgloss.Width(actions) > inner {
+		var parts []string
+		for _, a := range spec.Actions {
+			k, _, _ := strings.Cut(a.Key, "/")
+			parts = append(parts, k+" "+a.Label)
+		}
+		actions = strings.Join(parts, " ")
+		if lipgloss.Width(actions) > inner && len(parts) == 2 {
+			cancel, _, _ := strings.Cut(parts[1], " ")
+			actions = parts[0] + "  " + cancel
+		}
 	}
+	actions = shortcutStyle.Render(actions)
+	lines := append([]string{title, ""}, rows...)
+	if actions != "" {
+		lines = append(lines, "", actions)
+	}
+	view := drawModal(frame, lines)
+	view.title, view.rows, view.actions = title, rows, actions
+	return view
+}
 
-	modalWidth := spec.Width
-	if modalWidth <= 0 {
-		modalWidth = min(72, width-8)
+func (v ModalView) visibleRows(height int) int {
+	return max(1, height-4) // borders, title and actions
+}
+
+// On short terminals only the body scrolls. Approval keys stay visible
+// even when the file list, target paths or fingerprint need several rows.
+func (v ModalView) fit(height, offset int) ModalView {
+	if len(v.rows) == 0 || lipgloss.Height(v.content) <= height {
+		return v
 	}
-	if modalWidth < 40 {
-		modalWidth = width - 4
+	n := v.visibleRows(height)
+	start := min(offset, max(0, len(v.rows)-n))
+	end := min(start+n, len(v.rows))
+	width := v.width - 4
+	title := v.title
+	if len(v.rows) > n {
+		hint := accentStyle.Render(" ↑↓")
+		title = splitLine(title, hint, width)
 	}
-	return renderModal(width, strings.TrimRight(b.String(), "\n"), modalWidth)
+	lines := append([]string{fitLine(title, width)}, v.rows[start:end]...)
+	lines = append(lines, fitLine(v.actions, width))
+	v.content = lipgloss.NewStyle().Width(v.width).Padding(0, 1).Border(uiBorder()).
+		BorderForeground(colorAccent).Render(strings.Join(lines, "\n"))
+	return v
 }
 
 func modalTitleStyle(severity ModalSeverity) lipgloss.Style {

@@ -92,6 +92,8 @@ Remote UDP behaves like a stateful relay: each remote source gets an isolated lo
 
 ### Keyboard Shortcuts
 
+Press `?` while browsing to see the actions available on the current screen. Use `Esc` to close help. In a short terminal, scroll long dialogs with the arrow keys or `PgUp` / `PgDn`; the confirmation keys stay visible.
+
 Main screen:
 
 | Key | Action |
@@ -101,8 +103,9 @@ Main screen:
 | `s` | Stop/Start selected tunnel |
 | `d` | Delete selected tunnel |
 | `f` | Open SFTP file manager for a running tunnel |
-| `↑↓` | Navigate the scrollable tunnel list |
-| `e` | Exit |
+| `Tab` | Toggle detailed and compact tunnel views without changing the selection |
+| `↑↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate tunnels by row, page or list boundary |
+| `q` / `e` | Exit |
 
 Host selection:
 
@@ -118,11 +121,13 @@ SFTP screen:
 | Key | Action |
 |-----|--------|
 | `Tab` | Switch local/remote panel |
-| `↑↓` / `PgUp` / `PgDn` | Navigate and scroll files |
+| `↑↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate files or scroll the preview |
 | `Enter` | Open directory or parent |
+| `Backspace` | Return to the parent and select the directory just left |
+| `Ctrl+R` | Refresh listings and retain selections by name |
 | `s` | Sync selected file in the active panel's direction |
 | `r` | Recursively sync selected directory after confirmation |
-| `n` | Rename selected item |
+| `n` | Rename selected item; `Ctrl+U` clears the name, and paste is supported |
 | `v` | Preview up to 4 KiB of a regular file (no symlinks or special files) |
 | `q` / `Esc` | Close preview or exit SFTP |
 | `Enter` / `Esc` | Acknowledge transfer result notices |

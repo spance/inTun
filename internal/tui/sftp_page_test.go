@@ -142,12 +142,15 @@ func TestSFTPOpenWorkspaceAndReturnToParent(t *testing.T) {
 	localDir := m.files.panels[local].dir
 	m = updateModel(m, keyTab())
 	m = updateModel(m, keyDown())
-	for _, want := range []string{"remote/sub", "remote"} {
+	for wantCursor, want := range []string{"remote/sub", "remote"} {
 		updated, cmd := m.Update(keyEnter())
 		m = runCommandChain(t, updated.(Model), cmd)
-		if m.files.panels[remote].dir != want || m.files.panels[local].dir != localDir || m.files.panels[remote].cursor.index != 0 {
+		if m.files.panels[remote].dir != want || m.files.panels[local].dir != localDir || m.files.panels[remote].cursor.index != wantCursor {
 			t.Fatalf("navigation to %q changed the wrong panel or cursor", want)
 		}
+	}
+	if selected, ok := m.files.panels[remote].selected(); !ok || selected.Name != "sub" {
+		t.Fatal("returning to the parent should select the directory just left")
 	}
 	m = updateModel(m, keyTab())
 	m.files.panels[local].dir = filepath.Join(localDir, "child")

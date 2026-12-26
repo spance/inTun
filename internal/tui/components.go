@@ -39,15 +39,14 @@ func resizeInput(input *textinput.Model, width int) {
 
 func newHelp() help.Model {
 	helpModel := help.New()
-	helpModel.ShortSeparator = " · "
+	helpModel.ShortSeparator = "  "
+	helpModel.Ellipsis = ""
 	helpModel.Styles.ShortKey = lipgloss.NewStyle().
-		Background(colorAccent).
-		Foreground(colorPanel).
-		Bold(true).
-		Padding(0, 1)
+		Background(colorPanelHi).
+		Foreground(colorAccent).
+		Bold(true)
 	helpModel.Styles.ShortDesc = lipgloss.NewStyle().
-		Foreground(colorText).
-		PaddingRight(1)
+		Foreground(colorText)
 	helpModel.Styles.ShortSeparator = lipgloss.NewStyle().Foreground(colorMuted)
 	helpModel.Styles.Ellipsis = lipgloss.NewStyle().Foreground(colorMuted)
 	return helpModel

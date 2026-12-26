@@ -18,7 +18,7 @@ func (m hostPicker) view(width, height int) string {
 		end := min(len(hosts), m.cursor.offset+visibleItems)
 		title = fmt.Sprintf("Select Host  %d-%d/%d", m.cursor.offset+1, end, len(hosts))
 	}
-	b.WriteString(sectionTitleStyle.Render(truncate(title, width-2)))
+	b.WriteString(wizardTitle(title, 0, width))
 	b.WriteString("\n")
 	if m.filtering {
 		b.WriteString(m.filter.View())
@@ -57,7 +57,7 @@ func (m hostPicker) view(width, height int) string {
 }
 
 func (m hostPicker) manualView(width, height int) string {
-	title := sectionTitleStyle.Render("Connect to SSH Host")
+	title := wizardTitle("Connect to SSH Host", 0, width)
 	input := m.manual.View()
 	if height < compactHeight {
 		return title + "\n" + input + "\n"
@@ -68,6 +68,23 @@ func (m hostPicker) manualView(width, height int) string {
 	}
 	body := input + "\n\n" + mutedStyle.Render(examples)
 	return title + "\n\n" + panelStyle(width-2, 5, true).Render(body) + "\n"
+}
+
+func wizardTitle(title string, current, width int) string {
+	left := sectionTitleStyle.Render(truncate(title, width-2))
+	steps := []string{"1 Host", "2 Type", "3 Ports"}
+	for i, label := range steps {
+		if i == current {
+			steps[i] = accentStyle.Bold(true).Render(label)
+		} else {
+			steps[i] = mutedStyle.Render(label)
+		}
+	}
+	right := strings.Join(steps, lineStyle.Render(" / ")) + " "
+	if lipgloss.Width(left)+lipgloss.Width(right)+4 > width {
+		return left
+	}
+	return splitLine(left, right, width)
 }
 
 func renderHostTitle(name string, labels []string, width int) string {

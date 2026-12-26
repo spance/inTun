@@ -14,87 +14,89 @@ const compactHeight = 12
 func (m Model) View() tea.View {
 	view := tea.NewView(m.renderView())
 	view.AltScreen = true
+	view.KeyboardEnhancements.ReportEventTypes = true
 	view.WindowTitle = "inTun"
 	view.BackgroundColor = colorPanel
 	return view
 }
 
+func (m *Model) tooSmall() bool {
+	return renderWidth(m.width) < minTermWidth || renderHeight(m.height) < minTermHeight
+}
+
 func (m Model) renderView() string {
 	width := renderWidth(m.width)
 	height := renderHeight(m.height)
-	if width < minTermWidth || height < 8 {
-		title := renderTopBar(width, "inTun", m.screenName(), m.version)
-		body := lipgloss.Place(
-			width,
-			max(1, height-2),
-			lipgloss.Center,
-			lipgloss.Center,
-			warningStyle.Render(fmt.Sprintf("Terminal too small\nNeed at least %d x 8", minTermWidth)),
-		)
-		return title + "\n" + body
+	if m.tooSmall() {
+		message := fmt.Sprintf("Resize to %dx%d", minTermWidth, minTermHeight)
+		if m.confirmQuit {
+			message = "Exit? y/n"
+		}
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, warningStyle.Render(truncate(message, width)))
 	}
 
 	// Modals use an opaque full-screen mask, so no underlying page is needed.
 	if modal := m.activeModal(width); modal.content != "" {
-		return overlayCentered("", modal, width, height)
+		return overlayCentered("", modal.fit(height, m.modalOffset), width, height)
 	}
 	var frame tunnelFrame
 	if m.screen == ScreenMain {
 		frame = m.list.frame()
 	}
-	shortcuts := m.renderShortcuts(frame)
-
-	var b strings.Builder
-	var title string
+	footer := m.renderShortcuts(frame)
+	title := "inTun  Interactive SSH Tunnel"
 	if m.screen == ScreenSFTP {
-		title = fmt.Sprintf("inTun  %s", m.files.hostLabel)
-	} else {
-		title = "inTun  Interactive SSH Tunnel"
+		title = "inTun  " + m.files.hostLabel
+	} else if width < 64 {
+		title = "inTun"
 	}
-	b.WriteString(renderTopBar(width, title, m.screenName(), m.version))
-	b.WriteString("\n")
+	header := renderTopBar(width, title, m.screenName(), m.version)
 
-	if m.screen != ScreenSFTP && height >= compactHeight {
-		b.WriteString("\n")
-	}
-
+	// The page cannot take rows reserved for the header and command bar.
+	rows := height - 2
 	if m.err != nil {
-		b.WriteString(errorStyle.Render("Error: " + truncate(m.err.Error(), width-7)))
-		b.WriteByte('\n')
-		if height >= compactHeight {
-			b.WriteByte('\n')
-		}
+		header += "\n" + errorStyle.Render("Error: "+truncate(m.err.Error(), width-7))
+		rows--
 	}
-
+	var body string
 	switch m.screen {
 	case ScreenMain:
-		available := height - strings.Count(b.String(), "\n") - lipgloss.Height(shortcuts)
-		b.WriteString(m.list.view(frame, width, available))
+		body = m.list.view(frame, width, rows)
 	case ScreenSelectHost, ScreenInputHost, ScreenSelectType, ScreenInputPort:
-		b.WriteString(m.create.view(m.screen, width, height))
+		body = m.create.view(m.screen, width, height)
 	case ScreenSFTP:
-		b.WriteString(m.filePage().view())
+		body = m.filePage().view()
 	}
-
-	content := b.String()
-	remainingLines := height - lipgloss.Height(content+shortcuts)
-	if remainingLines > 0 {
-		content += strings.Repeat("\n", remainingLines)
+	body = strings.TrimRight(body, "\n")
+	if used := lipgloss.Height(body); used > rows {
+		body = lipgloss.NewStyle().MaxHeight(rows).Render(body)
+	} else {
+		body += strings.Repeat("\n", rows-used)
 	}
-	return content + shortcuts
+	if m.statusMsg != "" && !m.statusConfirm {
+		// Transient feedback must never mask the page that still owns input.
+		footer = commandBarStyle.Width(width).Render(warningStyle.Bold(true).Render("! ") + truncate(m.statusMsg, width-4))
+	}
+	return header + "\n" + body + "\n" + footer
 }
 
 func (m Model) activeModal(width int) ModalView {
-	switch {
-	case m.auth.current != nil:
-		return m.auth.view(width)
-	case m.confirmQuit:
+	switch m.inputLayer() {
+	case quitLayer:
 		return m.renderQuitConfirmModal(width)
-	case m.create.form.pending != nil:
-		return m.create.form.confirmation(width)
-	default:
+	case authLayer:
+		return m.auth.view(width)
+	case noticeLayer:
 		return m.renderStatusOverlay(width)
+	case approvalLayer:
+		if m.screen == ScreenSFTP {
+			return m.filePage().confirmation(width)
+		}
+		return m.create.form.confirmation(width)
+	case helpLayer:
+		return m.helpView(width)
 	}
+	return ModalView{}
 }
 
 func (m Model) screenName() string {
@@ -135,7 +137,7 @@ func renderTopBar(width int, title, mode, version string) string {
 	}
 	right := ""
 	if width >= 64 {
-		right = mutedStyle.Render(time.Now().Format("15:04"))
+		right = mutedStyle.Render(" " + time.Now().Format("15:04"))
 	}
 	optionalWidth := lipgloss.Width(versionPill) + lipgloss.Width(modePill) + lipgloss.Width(right)
 	titleBudget := width - optionalWidth
@@ -151,11 +153,7 @@ func renderTopBar(width int, title, mode, version string) string {
 	}
 	left := titleStyle.Render(truncate(title, max(1, titleBudget-2)))
 	ruleWidth := width - lipgloss.Width(left) - optionalWidth
-	rule := lipgloss.NewStyle().
-		Foreground(colorMuted).
-		PaddingChar('─').
-		Width(max(0, ruleWidth)).
-		Render("")
+	rule := lineStyle.Render(strings.Repeat("─", max(0, ruleWidth)))
 	result := lipgloss.JoinHorizontal(lipgloss.Center, left, versionPill, modePill, rule, right)
 	return truncateANSI(result, width)
 }

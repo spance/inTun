@@ -1,28 +1,41 @@
 package tui
 
 import (
+	keys "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/tunnel"
 )
 
-func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleMainKeys(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
 	switch key {
 	case "e", "q", "ctrl+c":
 		return m.requestQuit()
 	case "c":
 		m.filePage().cancelOpen()
-		cmd := m.applyWizard(m.create.begin())
-		return m, cmd
+		return m.applyWizard(m.create.begin())
+	case "tab":
+		if len(m.list.controls.List()) != 0 {
+			m.list.compact = !m.list.compact
+		}
+		return nil
 	case "esc":
 		m.filePage().cancelOpen()
-		return m, nil
+		return nil
+	}
+	if keys.Matches(msg, navigateKeys) {
+		m.filePage().cancelOpen()
+		rows := renderHeight(m.height) - 2
+		if m.err != nil {
+			rows--
+		}
+		m.list.move(key, renderWidth(m.width), rows)
+		return nil
 	}
 	result := m.list.key(key)
 	if result.open != nil {
-		cmd := m.filePage().open(*result.open, m.manager.GetSFTPClient)
-		return m, cmd
+		return m.filePage().open(*result.open, m.manager.GetSFTPClient)
 	}
 	if result.handled {
 		m.filePage().cancelOpen()
@@ -30,18 +43,28 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if result.notice != "" {
 		m.setStatusMsg(result.notice)
 	}
-	return m, nil
+	return nil
 }
 
-func (m Model) requestQuit() (tea.Model, tea.Cmd) {
+func (l *tunnelList) move(key string, width, height int) {
+	rows := max(1, height/(minTunnelRows+1))
+	if l.compact {
+		rows = newTunnelGrid(width).pageSize(height)
+	}
+	cursor := selection{index: l.selected, offset: l.offset}
+	cursor.navigate(key, len(l.controls.List()), rows)
+	l.selected, l.offset = cursor.index, cursor.offset
+}
+
+func (m *Model) requestQuit() tea.Cmd {
 	if m.screen == ScreenMain {
 		m.filePage().cancelOpen()
 	}
 	if m.list.frame().liveCount() == 0 {
-		return m, tea.Quit
+		return tea.Quit
 	}
 	m.confirmQuit = true
-	return m, nil
+	return nil
 }
 
 type listResult struct {
@@ -53,12 +76,6 @@ type listResult struct {
 func (l *tunnelList) key(key string) listResult {
 	result := listResult{handled: true}
 	switch key {
-	case "up", "k":
-		l.selected = max(0, l.selected-1)
-		return result
-	case "down", "j":
-		l.selected = min(l.selected+1, max(0, len(l.controls.List())-1))
-		return result
 	case "y", "r", "s", "d", "f":
 	default:
 		return listResult{}

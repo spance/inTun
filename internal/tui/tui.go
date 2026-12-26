@@ -13,6 +13,7 @@ import (
 
 const (
 	minTermWidth   = 32
+	minTermHeight  = 8
 	defaultWidth   = 120
 	defaultHeight  = 30
 	hostListHeight = 30
@@ -54,7 +55,11 @@ func (m *noticeState) setStatusConfirm(msg string) {
 	m.statusConfirm = true
 }
 
-type tickMsg struct{}
+type tickMsg struct{ at time.Time }
+
+func nextTick() tea.Cmd {
+	return tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg{at: t} })
+}
 
 type sizeMsg struct {
 	width  int
@@ -85,9 +90,7 @@ func NewModel(hosts []config.Host, manager *tunnel.Manager, prompts <-chan sessi
 
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
-			return tickMsg{}
-		}),
+		nextTick(),
 		m.auth.listen(m.cancelCtx),
 	)
 }

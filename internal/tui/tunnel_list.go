@@ -20,6 +20,8 @@ type tunnelControls interface {
 type tunnelList struct {
 	controls tunnelControls
 	selected int
+	compact  bool
+	offset   int
 	history  map[int][]int64
 	viewport viewport.Model
 }
@@ -34,10 +36,11 @@ func newTunnelList(controls tunnelControls) tunnelList {
 type tunnelFrame struct {
 	items    []tunnel.Snapshot
 	selected int
+	compact  bool
 }
 
 func (l *tunnelList) frame() tunnelFrame {
-	return tunnelFrame{items: l.controls.List(), selected: l.selected}
+	return tunnelFrame{items: l.controls.List(), selected: l.selected, compact: l.compact}
 }
 
 func (f tunnelFrame) current() (tunnel.Snapshot, bool) {
@@ -65,11 +68,11 @@ func (l *tunnelList) view(frame tunnelFrame, width, height int) string {
 		empty := panelStyle(width, 5, false).Render(lipgloss.Place(0, 3, lipgloss.Center, lipgloss.Center, mutedStyle.Render("No tunnels active. Press 'c' to create one.")))
 		return lipgloss.NewStyle().MaxHeight(height).Render(empty) + "\n"
 	}
-	if width >= 62 {
-		width -= 2
+	if frame.compact {
+		return l.table(frame, width, height)
 	}
 	selected := max(0, min(frame.selected, len(frame.items)-1))
-	focused := l.renderRow(frame.items[selected], width, true)
+	focused := l.renderRow(frame.items[selected], width, height, true)
 	summary := frame.summary(width)
 	if rows := lipgloss.Height(summary); height-rows >= lipgloss.Height(focused) {
 		summary += "\n"
@@ -82,7 +85,7 @@ func (l *tunnelList) view(frame tunnelFrame, width, height int) string {
 		if i == selected {
 			return focused
 		}
-		return l.renderRow(frame.items[i], width, false)
+		return l.renderRow(frame.items[i], width, height, false)
 	})
 	viewport := l.viewport
 	viewport.SetWidth(width)
@@ -143,42 +146,24 @@ func (f tunnelFrame) summary(width int) string {
 		tx += t.UploadBytes
 		rx += t.DownloadBytes
 	}
-	cards := []string{
-		metricPill("ALL", fmt.Sprintf("%d", len(f.items)), accentStyle, false),
-		metricPill("RUN", fmt.Sprintf("%d", running), successStyle, running > 0),
-		metricPill("CONN", fmt.Sprintf("%d", connecting), warningStyle, connecting > 0),
-		metricPill("ERR", fmt.Sprintf("%d", errored), dangerStyle, errored > 0),
-		metricPill("STOP", fmt.Sprintf("%d", stopped), mutedStyle, false),
+	var b strings.Builder
+	b.WriteByte(' ')
+	add := func(label string, value int, style lipgloss.Style) {
+		part := eyebrowStyle.Render(label+" ") + style.Bold(true).Render(fmt.Sprint(value))
+		if lipgloss.Width(b.String())+lipgloss.Width(part)+2 <= width {
+			b.WriteString(part)
+			b.WriteString("  ")
+		}
 	}
-	left := lipgloss.JoinHorizontal(lipgloss.Center, cards...)
-	right := metricPill("FLOW", formatTotal(tx, "TX")+"  "+formatTotal(rx, "RX"), accentStyle, false)
-	innerWidth := width - 2
-	if innerWidth < 1 {
-		innerWidth = width
+	add("ALL", len(f.items), shortcutStyle)
+	add("RUN", running, successStyle)
+	add("ERR", errored, dangerStyle)
+	add("CONN", connecting, warningStyle)
+	add("STOP", stopped, mutedStyle)
+	left := b.String()
+	totals := mutedStyle.Render("TX ") + accentStyle.Render(formatBytes(tx)) + mutedStyle.Render("   RX ") + remoteStyle.Render(formatBytes(rx)) + " "
+	if lipgloss.Width(left)+lipgloss.Width(totals) <= width {
+		return splitLine(left, totals, width)
 	}
-	gapWidth := innerWidth - lipgloss.Width(left) - lipgloss.Width(right)
-	if gapWidth < 1 {
-		gapWidth = 1
-	}
-	body := left + strings.Repeat(" ", gapWidth) + right
-	if lipgloss.Width(body) > innerWidth {
-		body = truncateANSI(body, innerWidth)
-	}
-	return lipgloss.NewStyle().
-		Width(width).
-		Border(uiBorder(), false, false, true, false).
-		BorderForeground(colorMuted).
-		PaddingBottom(1).
-		Render(body)
-}
-
-func metricPill(label, value string, valueStyle lipgloss.Style, emphasized bool) string {
-	style := lipgloss.NewStyle().
-		Background(colorPanel).
-		Padding(0, 1).
-		MarginRight(1)
-	if emphasized {
-		style = style.Background(colorGlass)
-	}
-	return style.Render(eyebrowStyle.Render(label) + " " + valueStyle.Bold(true).Render(value))
+	return left
 }

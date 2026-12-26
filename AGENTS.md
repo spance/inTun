@@ -64,11 +64,14 @@ internal/
   │   └── command.go           # Hidden intun relay command used over SSH
   └── tui/
       ├── tui.go / state.go    # Root model, shared notices and application lifetime
-      ├── update.go / keys.go  # Dispatch Tea events and coordinate page transitions
+      ├── update.go / keys.go  # Shared focus order for rendering, key presses and paste
+      ├── shortcuts.go / help.go # Contextual command bar and scrollable key reference
       ├── components.go        # Bubbles v2 text input and help styling
       ├── selection.go         # Cursor and scroll window for hosts, tunnel types and files
       ├── auth.go              # Serialized Tea prompt handling and expiry
-      ├── tunnel_list.go       # List controls, snapshot, selection and viewport
+      ├── tunnel_list.go       # Shared snapshot and selection for both tunnel views
+      ├── tunnel_grid.go       # Compact table breakpoints and page size
+      ├── tunnel_render.go / tunnel_metrics.go # Detailed routes and aligned traffic columns
       ├── traffic.go           # Bounded traffic history and flow graph
       ├── wizard.go            # Host and forward selection; only the root commits drafts
       ├── host_select.go       # Cached SSH host search and manual destination input
@@ -87,6 +90,7 @@ internal/
       ├── overlay_view.go      # Authentication, confirmation, and status overlays
       ├── sftp_layout.go       # Shared row budget for scrolling, panels and drawers
       ├── sftp_render.go       # Focused or dual-panel file listings
+      ├── sftp_columns.go      # Common column widths for the header and file rows
       └── sftp_drawer_view.go  # Preview, rename, loading and transfer progress
 ```
 
@@ -139,15 +143,16 @@ internal/
 - Password and keyboard-interactive auth ask one question at a time; the 10s handshake timer pauses during each prompt
 
 ### UI Layout
-- Long tunnel lists render the selection and its visible neighbors into a Bubbles viewport; summary, rows and shortcuts share one snapshot
+- Tab switches between detailed tunnels and a compact table without moving the selection. Summary, visible rows and shortcuts share one snapshot.
+- Press ? outside text input and dialogs for contextual help. Only the topmost layer handles input; below 32x8, hidden dialogs cannot be approved.
 - During host filtering, printable keys edit the query. Arrows navigate, Esc clears the filter. Both host inputs accept paste.
 - SFTP uses dual panels on wide terminals and the focused panel on compact terminals
 - SFTP reserves the shortcut row before allocating drawer and list space. Short terminals collapse panel decoration before hiding the selection.
 - Selected row: white text, badge rendered separately (no ANSI nesting)
 - Status badges: background colors (Running=green, Stopped=gray, Error=red, Connecting=yellow)
-- Speeds and totals are right-aligned on the route line; flow history occupies the next line
+- Detailed tunnels align speeds above TX/RX totals on wide screens and stack endpoints on narrow screens, preserving both ports.
 - Use `lipgloss.Width()` for ANSI-aware width calculations
-- Modal dialogs use `ModalSpec` and a full-screen mask that only renders the centered modal rectangle
+- Confirmations use `ModalSpec` with a full-screen mask, scrollable body and pinned actions. Short-lived notices replace the command bar without blocking input.
 - SFTP has no separate tab row; focus is shown by a highlighted Local/Remote panel title badge
 
 ### SOCKS5 (Dynamic forward)
@@ -171,7 +176,7 @@ internal/
 ### SFTP File Manager
 - Entry: press `f` on Running tunnel, reuses SSH connection via sftp.Provider
 - Dual-panel: left=Local, right=Remote, Tab switches focus
-- Navigation: arrows and PgUp/PgDn scroll long lists; Enter opens directory or parent
+- Navigation: arrows, PgUp/PgDn and Home/End scroll listings and previews; Enter opens directories, Backspace returns to the parent and Ctrl+R refreshes by name.
 - Operations: Sync selected file (`s`), recursive directory sync (`r` with confirm modal), rename (`n`), preview (`v`)
 - Sync direction follows the active panel: Local uploads to Remote, Remote downloads to Local
 - Client.Plan() inspects both single files and directories. Client.Execute() checks plan ownership and requires confirmation for recursive sync or any overwrite

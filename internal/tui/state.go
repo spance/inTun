@@ -1,6 +1,9 @@
 package tui
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type appState struct {
 	screen      Screen
@@ -8,6 +11,8 @@ type appState struct {
 	height      int
 	version     string
 	confirmQuit bool
+	showHelp    bool
+	modalOffset int
 }
 
 type noticeState struct {
@@ -18,6 +23,7 @@ type noticeState struct {
 }
 
 type runtimeState struct {
-	cancelCtx  context.Context
-	cancelFunc context.CancelFunc
+	cancelCtx         context.Context
+	cancelFunc        context.CancelFunc
+	lastTrafficSample time.Time
 }

@@ -32,17 +32,18 @@ func (p filePage) renderDrawers(b *strings.Builder, width int, layout fileLayout
 
 func (m filePage) renderSFTPPreview(width, maxLines int) string {
 	var b strings.Builder
-	b.WriteString(accentStyle.Bold(true).Render("Preview"))
-
-	lines := strings.SplitN(safeMultiline(m.drawer.text), "\n", maxLines+1)
-	if len(lines) > maxLines {
-		lines = lines[:maxLines]
+	lines := strings.Split(safeMultiline(m.drawer.text), "\n")
+	start := min(m.drawer.offset, max(0, len(lines)-maxLines))
+	end := min(start+maxLines, len(lines))
+	title := accentStyle.Bold(true).Render("Preview")
+	position := fmt.Sprintf("%d-%d/%d", start+1, end, len(lines))
+	if width >= len(position)+9 {
+		title = splitLine(title, mutedStyle.Render(position), width)
 	}
-
-	previewStyle := lipgloss.NewStyle().Foreground(colorText).Width(width)
-	for _, line := range lines {
+	b.WriteString(title)
+	for _, line := range lines[start:end] {
 		b.WriteByte('\n')
-		b.WriteString(previewStyle.Render(truncate(line, width)))
+		b.WriteString(shortcutStyle.Render(truncate(line, width)))
 	}
 
 	return b.String()

@@ -10,74 +10,106 @@ import (
 	"github.com/spance/intun/internal/tunnel"
 )
 
-func (l *tunnelList) renderRow(t tunnel.Snapshot, width int, focused bool) string {
-	status := t.Status.String()
-	borderColor := colorSurface
+func (l *tunnelList) renderRow(t tunnel.Snapshot, width, height int, focused bool) string {
+	border := colorRule
 	if t.Status == tunnel.StatusError {
-		borderColor = colorDangerDim
+		border = colorDangerDim
 	}
 	if focused {
-		borderColor = colorAccent
+		border = colorAccent
 		if t.Status == tunnel.StatusError {
-			borderColor = colorDanger
+			border = colorDanger
 		}
 	}
-	rowTextStyle := lipgloss.NewStyle()
-	rowMutedStyle := mutedStyle
-	rowAccentStyle := accentStyle
-	rowSelectedStyle := selectedStyle
-	latency := "-"
-	if t.LatencyKnown {
-		latency = fmt.Sprintf("%dms", t.Latency.Milliseconds())
+	style := lipgloss.NewStyle().Width(width).Border(uiBorder()).BorderForeground(border).Padding(0, 1)
+	inner := width - style.GetHorizontalFrameSize()
+	available := height - style.GetVerticalFrameSize()
+	metrics := metricsFor(t, inner)
+	// Wide terminals place rates over totals. Stack the same fields before
+	// sacrificing either endpoint, a port, or the trailing RX column.
+	wide := inner >= metricPairWidth+54
+	routeWidth := inner
+	if wide {
+		routeWidth -= metricPairWidth + 2
 	}
-	statusBadge := lipgloss.NewStyle().
-		Foreground(colorPanel).
-		Background(statusColor(t.Status)).
-		Bold(true).
-		Padding(0, 1).
-		Render(status)
-	textW := width - 4
-	prefix := rowMutedStyle.Render(fmt.Sprintf("#%d ", t.ID))
-	nameMax := max(1, textW-lipgloss.Width(statusBadge)-lipgloss.Width(prefix)-1)
-	left := prefix + rowSelectedStyle.Render(truncate(t.Name, nameMax))
-	right := statusBadge
-	first := left + lipgloss.PlaceHorizontal(textW-lipgloss.Width(left), lipgloss.Right, right)
-	uploadSpeed := formatSpeed(t.UploadSpeed, "↑")
-	downloadSpeed := formatSpeed(t.DownloadSpeed, "↓")
-	uploadTotal := formatTotal(t.UploadBytes, "TX")
-	downloadTotal := formatTotal(t.DownloadBytes, "RX")
-	metrics := fmt.Sprintf("%s %s  %s %s", uploadSpeed, downloadSpeed, uploadTotal, downloadTotal)
-	secondRight := fmt.Sprintf("%s   %s", latency, metrics)
-	rightWidth := lipgloss.Width(secondRight)
-	maxRightWidth := max(12, textW-18)
-	if rightWidth > maxRightWidth {
-		secondRight = truncate(secondRight, maxRightWidth)
-		rightWidth = lipgloss.Width(secondRight)
+	lines := []string{tunnelHeading(t, metrics, inner, focused, wide)}
+	route := routeLines(t, routeWidth)
+	if wide {
+		route[0] = splitLine(route[0], metrics.totals, inner)
 	}
-	leftWidth := textW - rightWidth - 1
-	if leftWidth < 12 {
-		leftWidth = 12
-	}
-	route := tunnelRouteText(t)
-	typeLabel := tunnelTypeLabel(t.Forward.Type, t.Forward.Protocol)
-	routeWidth := leftWidth - lipgloss.Width(typeLabel) - 2
-	if routeWidth < 1 {
-		routeWidth = 1
-	}
-	secondLeft := rowAccentStyle.Render(typeLabel) + rowTextStyle.Render("  ") + renderTunnelRouteText(truncateMiddle(route, routeWidth))
-	rightRendered := rowMutedStyle.Width(rightWidth).Render(secondRight)
-	second := fitLine(secondLeft, leftWidth) + " " + rightRendered
-	flow := renderTunnelFlowLine(t, l.history[t.ID], textW)
-	lines := []string{first, second, flow}
+	lines = append(lines, route...)
+	var detail []string
 	if t.Status == tunnel.StatusError && t.Error != "" {
-		lines = append(lines, renderTunnelErrorHint(t, textW-2)...)
+		for _, hint := range renderTunnelErrorHint(t, inner) {
+			detail = append(detail, truncateANSI(hint, inner))
+		}
+	} else {
+		detail = []string{renderTunnelFlowLine(t, l.history[t.ID], inner)}
 	}
-	rowStyle := lipgloss.NewStyle().
-		Width(width).
-		Border(uiBorder()).
-		BorderForeground(borderColor).
-		Padding(0, 1)
-	return rowStyle.Render(strings.Join(lines, "\n"))
+	if !wide {
+		if rows := metrics.lines(inner); len(lines)+len(rows)+len(detail) <= available {
+			lines = append(lines, rows...)
+		} else if len(lines)+1+len(detail) <= available || (t.Status == tunnel.StatusRunning && len(lines) < available) {
+			lines = append(lines, metrics.totals)
+		}
+	}
+	lines = append(lines, detail...)
+	return style.Render(strings.Join(lines[:min(len(lines), max(1, available))], "\n"))
+}
+
+func tunnelHeading(t tunnel.Snapshot, metrics tunnelMetrics, width int, focused, wide bool) string {
+	badge := lipgloss.NewStyle().Foreground(statusColor(t.Status)).Bold(true).Padding(0, 1)
+	if focused {
+		badge = badge.Foreground(colorPanel).Background(statusColor(t.Status))
+	}
+	status := badge.Render(t.Status.String())
+	right := status
+	if wide {
+		right = status + "  " + lipgloss.PlaceHorizontal(11, lipgloss.Right, metrics.latency) + "  " + metrics.rates
+	} else if width >= 44 && metrics.latency != "" {
+		right = metrics.latency + "  " + status
+	}
+	prefix := mutedStyle.Render(fmt.Sprintf("#%d ", t.ID))
+	name := truncateMiddle(t.Name, width-lipgloss.Width(right)-lipgloss.Width(prefix)-1)
+	return splitLine(prefix+selectedStyle.Render(name), right, width)
+}
+
+func routeLines(t tunnel.Snapshot, width int) []string {
+	label := tunnelTypeLabel(t.Forward.Type, t.Forward.Protocol)
+	first := endpointStyle(t.Forward.Type.String()).Render(label) + " "
+	route := tunnelRouteText(t)
+	if lipgloss.Width(first)+lipgloss.Width(route) <= width {
+		return []string{first + renderTunnelRouteText(route)}
+	}
+	src, dest, _ := strings.Cut(route, " -> ")
+	side, addr, hasAddr := strings.Cut(dest, " ")
+	if width < 52 {
+		target := mutedStyle.Render(" -> ") + endpointStyle(side).Render(side)
+		if hasAddr {
+			target += " " + truncateMiddle(addr, width-5-len(side))
+		}
+		return []string{
+			first + truncateMiddle(src, width-lipgloss.Width(first)),
+			target,
+		}
+	}
+	room := width - lipgloss.Width(first) - 4 - len(side)
+	if hasAddr {
+		room--
+		srcWidth := max(room-lipgloss.Width(addr), min(lipgloss.Width(src), room/2))
+		src, addr = truncateMiddle(src, srcWidth), truncateMiddle(addr, room-srcWidth)
+		dest = side + " " + addr
+	} else {
+		src = truncateMiddle(src, room)
+	}
+	return []string{first + renderTunnelRouteText(src+" -> "+dest)}
+}
+
+func endpointStyle(side string) lipgloss.Style {
+	if strings.EqualFold(side, "remote") {
+		return remoteStyle.Bold(true)
+	}
+	return accentStyle.Bold(true)
 }
 
 func tunnelRouteText(t tunnel.Snapshot) string {
@@ -96,25 +128,16 @@ func tunnelRouteText(t tunnel.Snapshot) string {
 }
 
 func renderTunnelRouteText(route string) string {
-	highlight := lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	var b strings.Builder
-	for i := 0; i < len(route); {
-		switch {
-		case strings.HasPrefix(route[i:], "LOCAL"):
-			b.WriteString(highlight.Render("LOCAL"))
-			i += len("LOCAL")
-		case strings.HasPrefix(route[i:], "REMOTE"):
-			b.WriteString(highlight.Render("REMOTE"))
-			i += len("REMOTE")
-		case strings.HasPrefix(route[i:], "SOCKS5"):
-			b.WriteString(highlight.Render("SOCKS5"))
-			i += len("SOCKS5")
-		default:
-			b.WriteByte(route[i])
-			i++
-		}
+	listen, target, ok := strings.Cut(route, " -> ")
+	if !ok {
+		return route
 	}
-	return b.String()
+	side, address, hasAddress := strings.Cut(target, " ")
+	line := listen + mutedStyle.Render(" -> ") + endpointStyle(side).Render(side)
+	if hasAddress {
+		line += " " + address
+	}
+	return line
 }
 
 func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) string {

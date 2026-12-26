@@ -171,13 +171,17 @@ func TestSFTPConfirmRenameLocalSuccess(t *testing.T) {
 	if err := os.WriteFile(oldPath, []byte("data"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "note.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	m := newTestModel(nil)
 	m.screen = ScreenSFTP
 	m.files.focus = 0
 	m.files.panels[local].dir = tmpDir
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "old.txt"}}
-	m.files.panels[local].cursor.index = 1
+	previous := []sftp.FileEntry{{Name: "note.txt"}, {Name: "old.txt"}}
+	m.files.panels[local].files = previous
+	m.files.panels[local].cursor.index = 2
 	m.files.drawer.kind = renameDrawer
 	m.files.drawer.text = "new.txt"
 
@@ -186,6 +190,9 @@ func TestSFTPConfirmRenameLocalSuccess(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(tmpDir, "new.txt")); err != nil {
 		t.Fatalf("renamed file missing: %v", err)
+	}
+	if selected, ok := m.files.panels[local].selected(); !ok || selected.Name != "new.txt" || previous[1].Name != "old.txt" {
+		t.Fatalf("rename changed the previous listing or lost selection: %v, %v", previous, selected)
 	}
 	if (m.files.drawer.kind == renameDrawer) || m.files.drawer.text != "" {
 		t.Fatalf("rename state not cleared: renaming=%v input=%q", (m.files.drawer.kind == renameDrawer), m.files.drawer.text)

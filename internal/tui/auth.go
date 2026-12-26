@@ -69,8 +69,12 @@ func (a *authModel) dismiss(ctx context.Context, response chan session.AuthRespo
 	return a.listen(ctx)
 }
 
+func (a authModel) acceptsText() bool {
+	return a.current != nil && a.current.Type != session.AuthRequestHostKey && !a.current.Expired()
+}
+
 func (a *authModel) paste(value string) {
-	if a.current.Type != session.AuthRequestHostKey && !a.current.Expired() && !strings.ContainsAny(value, "\r\n") {
+	if a.acceptsText() && !strings.ContainsAny(value, "\r\n") {
 		a.input += value
 	}
 }

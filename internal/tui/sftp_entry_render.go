@@ -41,66 +41,6 @@ func sftpEntryViewAt(files []sftp.FileEntry, index int) (sftpEntryView, bool) {
 	}, true
 }
 
-func renderSFTPEntryColumns(entry sftpEntryView, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	meta := entry.meta
-	perm := entry.perm
-	modified := entry.modified
-	showPerm := perm != "" && width >= 58
-	showModified := modified != "" && width >= 46
-	permWidth := 10
-	metaWidth := 10
-	modifiedWidth := 11
-	gaps := 0
-	if showPerm {
-		gaps++
-	}
-	if meta != "" {
-		gaps++
-	}
-	if showModified {
-		gaps++
-	}
-	nameWidth := width - gaps
-	if showPerm {
-		nameWidth -= permWidth
-	}
-	if meta != "" {
-		nameWidth -= metaWidth
-	}
-	if showModified {
-		nameWidth -= modifiedWidth
-	}
-	if nameWidth < 1 {
-		nameWidth = 1
-		showPerm = false
-		showModified = false
-		if meta != "" {
-			metaWidth = min(metaWidth, max(1, width-2))
-			nameWidth = width - metaWidth - 1
-			if nameWidth < 1 {
-				nameWidth = 1
-				meta = ""
-			}
-		}
-	}
-
-	name := truncate(entry.name, nameWidth)
-	line := fitLine(name, nameWidth)
-	if showPerm {
-		line += " " + lipgloss.NewStyle().Width(permWidth).Align(lipgloss.Left).Render(truncate(perm, permWidth))
-	}
-	if meta != "" {
-		line += " " + lipgloss.NewStyle().Width(metaWidth).Align(lipgloss.Right).Render(truncate(meta, metaWidth))
-	}
-	if showModified {
-		line += " " + lipgloss.NewStyle().Width(modifiedWidth).Align(lipgloss.Right).Render(modified)
-	}
-	return fitLine(line, width)
-}
-
 func renderSFTPSelectedDetail(panel, dir string, files []sftp.FileEntry, cursor, width int) string {
 	entry, ok := sftpEntryViewAt(files, cursor)
 	if !ok {
@@ -124,11 +64,13 @@ func renderSFTPSelectedDetail(panel, dir string, files []sftp.FileEntry, cursor,
 	if entry.modified != "" {
 		parts = append(parts, entry.modified)
 	}
-	line := accentStyle.Render(panel) +
-		mutedStyle.Render("  selected  ") +
-		shortcutStyle.Render(entry.name) +
-		mutedStyle.Render("  "+strings.Join(parts, "  "))
-	return fitLine(line, width)
+	lead := accentStyle.Render(panel) + mutedStyle.Render("  selected  ")
+	end := mutedStyle.Render("  " + strings.Join(parts, "  "))
+	if lipgloss.Width(lead)+lipgloss.Width(end)+14 > width {
+		end = ""
+	}
+	room := width - lipgloss.Width(lead) - lipgloss.Width(end)
+	return splitLine(lead+selectedStyle.Render(truncateMiddle(entry.name, room)), end, width)
 }
 
 func sftpEntryPerm(entry sftp.FileEntry) string {
@@ -143,7 +85,7 @@ func sftpEntryMeta(entry sftp.FileEntry) string {
 		return "DIR"
 	}
 	if entry.Mode.IsRegular() {
-		return formatBytes(entry.Size)
+		return bytesWithin(entry.Size, 11)
 	}
 	switch sftp.FileEntryKind(entry) {
 	case "symbolic link":

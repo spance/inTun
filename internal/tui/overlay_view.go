@@ -30,7 +30,7 @@ func (a authModel) view(width int) ModalView {
 				{Key: "A", Label: "Accept"},
 				{Key: "R", Label: "Reject"},
 			},
-			Width: min(64, width-8),
+			Width: 76,
 		})
 	}
 
@@ -80,7 +80,7 @@ func (m Model) renderQuitConfirmModal(width int) ModalView {
 }
 
 func (m Model) renderStatusOverlay(width int) ModalView {
-	if m.screen == ScreenSFTP && m.files.pending != nil {
+	if m.inputLayer() == approvalLayer && m.screen == ScreenSFTP {
 		return m.filePage().confirmation(width)
 	}
 	if m.statusMsg == "" {

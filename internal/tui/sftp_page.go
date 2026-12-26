@@ -41,8 +41,9 @@ const (
 )
 
 type fileDrawer struct {
-	kind drawerKind
-	text string
+	kind   drawerKind
+	text   string
+	offset int
 }
 
 func newFileBrowser() fileBrowser {

@@ -9,7 +9,7 @@ import (
 )
 
 func (p filePage) view() string {
-	width := p.width - 2
+	width := p.width
 	layout := p.layout()
 	height := layout.listRows + sftpPanelRowsAroundList
 	var b strings.Builder
@@ -20,14 +20,14 @@ func (p filePage) view() string {
 		b.WriteString(accentStyle.Render(label) + mutedStyle.Render(formatSFTPBreadcrumb(panel.dir, width-len(label))))
 		for row := range layout.listRows {
 			b.WriteByte('\n')
-			b.WriteString(renderSFTPEntryLine(panel.files, panel.cursor.offset+row, panel.cursor.index, width+4, true))
+			b.WriteString(renderSFTPEntryLine(panel.files, panel.cursor.offset+row, panel.cursor.index, width, true))
 		}
 	case p.width < 90:
 		b.WriteString(p.renderPanel(p.focus, width, height))
 	default:
-		panelWidth := (width - 1) / 2
-		left := p.renderPanel(local, panelWidth, height)
-		right := p.renderPanel(remote, panelWidth, height)
+		leftWidth := (width - 1) / 2
+		left := p.renderPanel(local, leftWidth, height)
+		right := p.renderPanel(remote, width-1-leftWidth, height)
 		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right))
 	}
 	b.WriteByte('\n')
@@ -50,16 +50,17 @@ func (m filePage) renderPanel(side fileSide, width, height int) string {
 	scroll := panel.cursor.offset
 	totalEntries := len(files) + 1
 	rangeText := sftpPanelRangeLabel(len(files), scroll, visibleHeight)
-	labelStyle := lipgloss.NewStyle().
-		Foreground(colorMuted).
-		Bold(true)
+	labelStyle := eyebrowStyle.Padding(0, 1)
 	countStyle := mutedStyle
+	pathStyle := mutedStyle
+	focusColor := colorAccent
+	if side == remote {
+		focusColor = colorRemote
+	}
 	if focused {
-		labelStyle = labelStyle.
-			Background(colorAccent).
-			Foreground(colorPanel).
-			Padding(0, 1)
-		countStyle = accentStyle
+		labelStyle = labelStyle.Background(focusColor).Foreground(colorPanel)
+		countStyle = countStyle.Foreground(focusColor)
+		pathStyle = shortcutStyle
 	}
 	titleLeft := labelStyle.Render(label)
 	countWidth := max(1, innerWidth-lipgloss.Width(titleLeft))
@@ -67,25 +68,30 @@ func (m filePage) renderPanel(side fileSide, width, height int) string {
 	if lipgloss.Width(count) >= countWidth {
 		count = rangeText
 	}
-	title := titleLeft + lipgloss.PlaceHorizontal(countWidth, lipgloss.Right, countStyle.Render(truncate(count, countWidth-1)))
+	title := splitLine(titleLeft, countStyle.Render(truncate(count, countWidth-1)), innerWidth)
 	b.WriteString(title)
 	b.WriteString("\n")
-	b.WriteString(mutedStyle.Render(formatSFTPBreadcrumb(dir, innerWidth)))
+	b.WriteString(pathStyle.Render(formatSFTPBreadcrumb(dir, innerWidth)))
 	b.WriteString("\n")
-	b.WriteString(lineStyle.Render(strings.Repeat("─", innerWidth)))
+	columns := columnsFor(innerWidth - 4) // cursor and scroll track
+	b.WriteString(columns.header())
 
 	for row := range visibleHeight {
 		b.WriteByte('\n')
-		if i := scroll + row; i < totalEntries {
-			b.WriteString(renderSFTPEntryLine(files, i, cursor, max(1, width-2), focused))
+		idx := scroll + row
+		if entry, ok := sftpEntryViewAt(files, idx); ok {
+			b.WriteString(columns.row(entry, idx == cursor, focused))
 		} else {
-			b.WriteString(strings.Repeat(" ", max(1, width-6)))
+			b.WriteString(strings.Repeat(" ", innerWidth-2))
 		}
 		b.WriteByte(' ')
 		b.WriteString(renderSFTPScrollMarker(row, visibleHeight, totalEntries, scroll, focused))
 	}
-
-	return panelStyle(width, height, focused).Render(b.String())
+	style := panelStyle(width, height, false).BorderForeground(colorSurface)
+	if focused {
+		style = style.BorderForeground(focusColor)
+	}
+	return style.Render(b.String())
 }
 
 func renderSFTPEntryLine(files []sftp.FileEntry, i, cursor, width int, focused bool) string {
@@ -93,40 +99,7 @@ func renderSFTPEntryLine(files []sftp.FileEntry, i, cursor, width int, focused b
 	if !ok {
 		return ""
 	}
-
-	prefix := "  "
-	if i == cursor {
-		prefix = "› "
-	}
-
-	targetWidth := max(1, width-4)
-	leading := prefix
-	leadingWidth := lipgloss.Width(leading)
-	line := leading + renderSFTPEntryColumns(entry, targetWidth-leadingWidth)
-
-	linePad := targetWidth - lipgloss.Width(line)
-	if linePad > 0 {
-		line += strings.Repeat(" ", linePad)
-	}
-
-	if i == cursor && focused {
-		return lipgloss.NewStyle().
-			Foreground(colorSelected).
-			Background(colorPanelHi).
-			Bold(true).
-			Render(line)
-	}
-	if i == cursor {
-		if entry.isDir {
-			return lipgloss.NewStyle().Foreground(colorMuted).Render(line)
-		} else {
-			return inactiveStyle.Render(line)
-		}
-	}
-	if entry.isDir {
-		return dirStyle.Render(line)
-	}
-	return shortcutStyle.Render(line)
+	return columnsFor(width-6).row(entry, i == cursor, focused)
 }
 
 func (m filePage) renderSFTPSelectedDetail(width int) string {
@@ -134,7 +107,15 @@ func (m filePage) renderSFTPSelectedDetail(width int) string {
 		width = 1
 	}
 	panel := m.activePanel()
-	body := renderSFTPSelectedDetail(m.focus.label(), panel.dir, panel.files, panel.cursor.index, max(1, width-2))
+	inner := max(1, width-2)
+	direction := ""
+	if _, ok := panel.selected(); ok && inner >= 64 {
+		direction = remoteStyle.Bold(true).Render("   UPLOAD -> REMOTE")
+		if m.focus == remote {
+			direction = accentStyle.Bold(true).Render("   DOWNLOAD -> LOCAL")
+		}
+	}
+	body := renderSFTPSelectedDetail(m.focus.label(), panel.dir, panel.files, panel.cursor.index, inner-lipgloss.Width(direction)) + direction
 	return lipgloss.NewStyle().
 		Width(width).
 		Background(colorSurface).

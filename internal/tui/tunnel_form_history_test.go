@@ -73,7 +73,7 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 			if restarted.create.form.spec.Type != test.forward.Type || restarted.create.form.spec.Protocol != test.forward.Protocol {
 				t.Fatalf("selected %s %s, want %s", restarted.create.form.spec.Type, restarted.create.form.spec.Protocol, test.name)
 			}
-			if restarted.create.form.input != localInput || !strings.Contains(stripANSI(restarted.create.form.portView(restarted.width)), localInput) {
+			if restarted.create.form.input != localInput || !strings.Contains(stripANSI(restarted.View().Content), localInput) {
 				t.Fatalf("first field = %q, want visible prefill %q", restarted.create.form.input, localInput)
 			}
 			restarted = updateModel(restarted, keyEnter())

@@ -12,6 +12,7 @@ type tunnelWizard struct {
 	picker hostPicker
 	form   tunnelForm
 	recent recentForwards
+	manual bool
 }
 
 // Only the application commits a completed draft to the tunnel manager.
@@ -32,6 +33,8 @@ func newTunnelWizard(hosts []config.Host, recent recentForwards) tunnelWizard {
 }
 
 func (w *tunnelWizard) begin() wizardResult {
+	w.picker.clearFilter()
+	w.picker.filtering = false
 	if len(w.picker.hosts) == 0 {
 		return w.picker.beginManual()
 	}
@@ -55,10 +58,22 @@ func (w *tunnelWizard) key(screen Screen, msg tea.KeyMsg, height int) wizardResu
 		if host == nil {
 			return result
 		}
+		w.manual = screen == ScreenInputHost
 		w.form = newTunnelForm(*host, w.recent(host.Name, host.SSHConfig()), height)
 		return wizardResult{next: ScreenSelectType}
 	case ScreenSelectType:
-		return w.form.typeKey(msg.String(), selectListVisibleItems(height, typeListHeight))
+		result := w.form.typeKey(msg.String(), selectListVisibleItems(height, typeListHeight))
+		if result.next == ScreenSelectHost {
+			switch {
+			case w.manual:
+				result.next = ScreenInputHost
+				result.cmd = w.picker.manual.Focus()
+			case w.picker.filter.Value() != "":
+				w.picker.filtering = true
+				result.cmd = w.picker.filter.Focus()
+			}
+		}
+		return result
 	case ScreenInputPort:
 		return w.form.inputKey(msg)
 	}
@@ -91,7 +106,7 @@ func (w *tunnelWizard) view(screen Screen, width, height int) string {
 	case ScreenSelectType:
 		return w.form.typeView(width, height)
 	case ScreenInputPort:
-		return w.form.portView(width)
+		return w.form.portView(width, height)
 	}
 	return ""
 }
@@ -101,7 +116,16 @@ func (m *Model) applyWizard(result wizardResult) tea.Cmd {
 	if draft := result.submit; draft != nil {
 		cfg := draft.host.SSHConfig()
 		spec := draft.spec
-		_, m.err = m.manager.CreateWithProtocol(draft.host.Name, &cfg, spec.Type, spec.Protocol, spec.LocalAddr, spec.RemoteAddr)
+		created, err := m.manager.CreateWithProtocol(draft.host.Name, &cfg, spec.Type, spec.Protocol, spec.LocalAddr, spec.RemoteAddr)
+		m.err = err
+		if created != nil {
+			for index, item := range m.list.controls.List() {
+				if item.ID == created.ID() {
+					m.list.selected = index
+					break
+				}
+			}
+		}
 	}
 	return result.cmd
 }

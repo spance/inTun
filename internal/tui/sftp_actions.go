@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
@@ -25,6 +26,9 @@ func (p filePage) key(msg tea.KeyMsg) (exit bool, cmd tea.Cmd) {
 	case previewDrawer:
 		if key.Matches(msg, fileKeys.ClosePreview) {
 			p.drawer = fileDrawer{}
+		} else if key.Matches(msg, fileKeys.Navigate) {
+			total := strings.Count(p.drawer.text, "\n") + 1
+			p.drawer.offset = scrollOffset(msg.String(), p.drawer.offset, total, p.layout().previewRows)
 		}
 		return false, nil
 	}
@@ -52,10 +56,15 @@ func (p filePage) browseKey(msg tea.KeyMsg) tea.Cmd {
 		panel.cursor.navigate(msg.String(), len(panel.files)+1, p.layout().listRows)
 	case key.Matches(msg, fileKeys.Open):
 		return p.enterDir()
-	case key.Matches(msg, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Preview, fileKeys.Rename):
+	case key.Matches(msg, fileKeys.Parent):
+		return p.navigate(p.focus, p.focus.parent(p.activePanel().dir))
+	case key.Matches(msg, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Preview, fileKeys.Rename, fileKeys.Refresh):
 		if p.transfer.active {
 			p.setStatusMsg("Wait for transfer to complete")
 			return nil
+		}
+		if key.Matches(msg, fileKeys.Refresh) {
+			return p.refresh()
 		}
 		if key.Matches(msg, fileKeys.Preview) {
 			return p.previewFile()
@@ -77,6 +86,8 @@ func (p filePage) renameKey(msg tea.KeyMsg) tea.Cmd {
 		return p.confirmRename()
 	case key.Matches(msg, fileKeys.Cancel):
 		p.drawer = fileDrawer{}
+	case msg.String() == "ctrl+u":
+		p.drawer.text = ""
 	case msg.String() == "backspace":
 		_, size := utf8.DecodeLastRuneInString(p.drawer.text)
 		p.drawer.text = p.drawer.text[:len(p.drawer.text)-size]
