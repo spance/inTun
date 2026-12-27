@@ -17,10 +17,5 @@ fi
 {
     printf '### inTun: %s\n\n' "$suite"
     printf '| Group | Result | Seconds |\n|---|---|---:|\n'
-    "${run[@]}" -json "$@" . | jq -j --unbuffered '
-        if .Action == "output" or .Action == "build-output" then .Output | stderr | empty
-        elif (.Test and (.Test | contains("/") | not)) and
-            (.Action == "pass" or .Action == "fail" or .Action == "skip") then
-            "| \(.Test) | \(.Action) | \(.Elapsed) |\n"
-        else empty end'
+    "${run[@]}" -json "$@" . | jq -nj --unbuffered -f scripts/test-output.jq
 } >> "$GITHUB_STEP_SUMMARY"

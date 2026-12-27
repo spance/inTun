@@ -63,7 +63,8 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Native tests
-        run: go test -timeout=90s ./...
+        shell: bash
+        run: go test -json -timeout=90s ./... | jq -nj --unbuffered -f scripts/test-output.jq
       - name: Product smoke
         if: runner.os == 'macOS'
         run: make e2e-smoke
