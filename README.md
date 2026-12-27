@@ -217,6 +217,12 @@ go build -ldflags "-X main.Version=$VERSION" ./cmd/intun
 make all    # All architectures
 ```
 
+On native Windows, run the [acceptance suite](docs/acceptance.md#native-windows) from PowerShell with Windows Go. It drives `intun.exe` through ConPTY, including SSH agent named pipes, file locking and repeated tunnel restarts. No WSL or system sshd is required.
+
+```powershell
+.\scripts\acceptance.ps1
+```
+
 ### Release hygiene
 
 Before publishing a release, run the test suite and scan tracked files for sensitive material. Treat credentials, private keys, tokens, local filesystem paths, usernames, machine names, and private host/domain names as release blockers. Keep examples anonymized with placeholders such as `example.com`, `/path/to/project`, and `user`.

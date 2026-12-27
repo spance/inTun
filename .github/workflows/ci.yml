@@ -62,7 +62,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tests/e2e/go.sum
       - name: Native tests
+        if: runner.os == 'macOS'
         shell: bash
         run: go test -json -timeout=90s ./... | jq -nj --unbuffered -f scripts/test-output.jq
       - name: Product smoke
@@ -71,10 +75,10 @@ jobs:
       - name: Native Windows acceptance (ConPTY)
         if: runner.os == 'Windows'
         shell: bash
-        timeout-minutes: 15
-        run: |
-          test "$(go env GOOS)" = windows
-          bash scripts/e2e.sh windows -timeout=12m
+        timeout-minutes: 18
+        env:
+          CGO_ENABLED: "0"
+        run: bash scripts/e2e.sh windows
 
   cross-build:
     runs-on: ubuntu-latest

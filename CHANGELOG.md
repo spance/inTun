@@ -15,5 +15,7 @@
 - Report remote UDP bind failures separately from a missing relay.
 - Exercise the binary with terminal, OpenSSH, UDP, SFTP and recovery scenarios
   before publishing a release.
+- Gate releases on native Windows ConPTY tests, including named-pipe agent
+  authentication, file sharing conflicts, Unicode paths and repeated restarts.
 
 See [published releases](https://github.com/spance/inTun/releases) for earlier versions.

@@ -191,6 +191,7 @@ See [architecture](docs/architecture.md) for ownership rules and design decision
 - `make check` runs formatting, vet, Staticcheck, race tests, a 85% total coverage gate, govulncheck, and Gitleaks scans of both Git history and the current worktree
 - CI also runs native tests, loopback OpenSSH, PTY, product regression, protocol fuzz smoke tests, and five cross-platform builds
 - [Product acceptance](docs/acceptance.md) lives in the independent `tests/e2e` module. Drive the public executable, not internal APIs. `make e2e` runs regression; `make acceptance` adds the release gates and soak.
+- Run `.\scripts\acceptance.ps1` in native Windows PowerShell for unit tests, ConPTY, real loopback SSH/SFTP, named pipes, filesystem and soak tests. WSL and cross-builds do not exercise Win32.
 - See [testing](docs/testing.md) for visual fixture review, benchmarks and optional acceptance commands
 - Optional macOS/Linux acceptance: as a non-root user with sshd and ssh-keygen in PATH, run `go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform`. It uses temporary keys and a single accepted loopback socket per sshd process.
 

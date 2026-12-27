@@ -82,10 +82,19 @@ func Prepare(t *testing.T, w *Workspace, phrase []byte) *Endpoint {
 
 func (s *Endpoint) file(name string) string { return filepath.Join(s.SSH, name) }
 func (s *Endpoint) Address() string         { return s.listener.Addr().String() }
-func (s *Endpoint) Profile(alias string) string {
-	return fmt.Sprintf("Host %s\n HostName 127.0.0.1\n User %s\n Port %d\n IdentitiesOnly yes\n IdentityFile ~/.ssh/identity\n",
+func (s *Endpoint) hostConfig(alias string) string {
+	return fmt.Sprintf("Host %s\n HostName 127.0.0.1\n User %s\n Port %d\n",
 		alias, s.User, s.listener.Addr().(*net.TCPAddr).Port)
 }
+
+func (s *Endpoint) Profile(alias string) string {
+	return s.hostConfig(alias) + " IdentitiesOnly yes\n IdentityFile ~/.ssh/identity\n"
+}
+
+func (s *Endpoint) AgentProfile(alias string) string {
+	return s.hostConfig(alias) + " IdentitiesOnly no\n IdentityAgent SSH_AUTH_SOCK\n"
+}
+
 func (s *Endpoint) Fingerprint() string { return ssh.FingerprintSHA256(s.host.PublicKey()) }
 func (s *Endpoint) Trust(t *testing.T) {
 	_, port, _ := net.SplitHostPort(s.Address())

@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Microsoft/go-winio"
@@ -51,8 +50,7 @@ func TestWindowsNamedPipeAgent(t *testing.T) {
 		defer conn.Close()
 		_ = agent.ServeAgent(keys, conn)
 	}()
-	profile, _, _ := strings.Cut(s.Profile("lab"), " IdentitiesOnly")
-	s.Config(t, profile+" IdentitiesOnly no\n IdentityAgent SSH_AUTH_SOCK\n")
+	s.Config(t, s.AgentProfile("lab"))
 	s.ServeSSH(t)
 	listen := probe.Address(t, "tcp")
 	a := pages.App{Terminal: s.Start(t)}

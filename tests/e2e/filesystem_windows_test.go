@@ -103,14 +103,34 @@ func TestWindowsUnicodePath(t *testing.T) {
 }
 
 func TestWindowsReservedName(t *testing.T) {
-	s := openSSH(t)
-	src := filepath.Join(s.Local, "document.txt")
-	lab.Write(t, src, []byte("original"))
-	a := browser(t, s)
-	a.SelectFirst(false, "document.txt")
-	a.Rename("CON.txt")
-	a.Expect("Rename failed")
-	assertFile(t, src, []byte("original"))
-	a.CloseFiles()
-	a.QuitActive()
+	// Recent Windows versions can treat CON.txt as an ordinary file.
+	// Only that case depends on the host's DOS device-name rules.
+	for _, tc := range []struct {
+		label, name string
+		allowed     bool
+	}{
+		{"Device", "CON", false},
+		{"Stream", "report.txt:metadata", false},
+		{"Extension", "CON.txt", filepath.IsLocal("CON.txt")},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			s := openSSH(t)
+			src := filepath.Join(s.Local, "document.txt")
+			content := []byte("original")
+			lab.Write(t, src, content)
+			a := browser(t, s)
+			a.SelectFirst(false, "document.txt")
+			a.Rename(tc.name)
+			if tc.allowed {
+				a.Expect("› "+tc.name, "selected")
+				assertFile(t, filepath.Join(s.Local, tc.name), content)
+				absent(t, src)
+			} else {
+				a.Expect("Rename failed: invalid file name")
+				assertFile(t, src, content)
+			}
+			a.CloseFiles()
+			a.QuitActive()
+		})
+	}
 }

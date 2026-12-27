@@ -217,6 +217,12 @@ go build -ldflags "-X main.Version=$VERSION" ./cmd/intun
 make all    # 全平台编译
 ```
 
+Windows 请在仓库根目录用 PowerShell 和 Windows 版 Go 运行[原生验收](docs/acceptance.md#native-windows)。脚本会执行单元测试，通过 ConPTY 操作真实的 `intun.exe`，验证 SSH agent 命名管道、文件锁和隧道连续启停等场景。无需 WSL 或系统 sshd。
+
+```powershell
+.\scripts\acceptance.ps1
+```
+
 ### 发布检查
 
 发布前需要运行测试，并扫描已跟踪文件中的敏感信息。凭据、私钥、token、本地文件系统路径、用户名、机器名、私有主机名和私有域名都应视为发布阻断项。文档和测试示例应使用 `example.com`、`/path/to/project`、`user` 等占位内容。
