@@ -78,7 +78,9 @@ func sendGlobalRequestWithTimeout(requester globalRequester, closeRequest func()
 		if err != nil {
 			return 0, err
 		}
-		return time.Since(start), nil
+		// Zero denotes an unmeasured RTT. A successful reply can arrive
+		// within the same clock tick and should still display as 0 ms.
+		return max(time.Nanosecond, time.Since(start)), nil
 	case <-timer.C:
 		if closeRequest != nil {
 			_ = closeRequest()

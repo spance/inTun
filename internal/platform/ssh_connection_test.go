@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -26,6 +27,18 @@ func TestSendGlobalRequestWithTimeout(t *testing.T) {
 		if latency, err := sendGlobalRequestWithTimeout(requester, nil, time.Second); err != nil || latency <= 0 {
 			t.Fatalf("latency=%v err=%v", latency, err)
 		}
+	})
+
+	t.Run("within one clock tick", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			requester := globalRequestFunc(func(string, bool, []byte) (bool, []byte, error) {
+				return true, nil, nil
+			})
+			latency, err := sendGlobalRequestWithTimeout(requester, nil, time.Second)
+			if err != nil || latency <= 0 || latency >= time.Millisecond {
+				t.Fatalf("instant reply must be known and below 1 ms: %v, %v", latency, err)
+			}
+		})
 	})
 
 	t.Run("error", func(t *testing.T) {

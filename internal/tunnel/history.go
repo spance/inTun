@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -32,6 +33,7 @@ type historyEntry struct {
 	Profile     string              `json:"profile"`
 	Forward     session.ForwardSpec `json:"forward"`
 	ConnectedAt time.Time           `json:"connected_at"`
+	Order       uint64              `json:"order,omitempty"`
 }
 
 // OpenHistory loads saved configurations and starts a background writer. An empty
@@ -74,7 +76,10 @@ func (h *History) recent(name string, cfg session.SSHConfig) []session.ForwardSp
 	h.mu.RUnlock()
 
 	slices.SortFunc(entries, func(a, b historyEntry) int {
-		return b.ConnectedAt.Compare(a.ConnectedAt)
+		if byTime := b.ConnectedAt.Compare(a.ConnectedAt); byTime != 0 {
+			return byTime
+		}
+		return cmp.Compare(b.Order, a.Order)
 	})
 	forwards := make([]session.ForwardSpec, 0, len(entries))
 	for _, entry := range entries {
@@ -95,7 +100,17 @@ func (h *History) remember(name string, cfg session.SSHConfig, spec session.Forw
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed || !h.setEntry(entry) || h.wake == nil {
+	if h.closed {
+		return
+	}
+	// Several readiness events can share one clock tick. Persist their
+	// arrival order so reopening does not depend on map or file order.
+	for _, other := range h.entries[profile] {
+		if entry.ConnectedAt.Equal(other.ConnectedAt) {
+			entry.Order = max(entry.Order, other.Order+1)
+		}
+	}
+	if !h.setEntry(entry) || h.wake == nil {
 		return
 	}
 	h.pending[entry.filename()] = entry
@@ -112,7 +127,7 @@ func (h *History) setEntry(entry historyEntry) bool {
 		h.entries[entry.Profile] = modes
 	}
 	mode := forwardMode{direction: entry.Forward.Type, protocol: entry.Forward.Protocol}
-	if previous, ok := modes[mode]; ok && !entry.ConnectedAt.After(previous.ConnectedAt) {
+	if previous, ok := modes[mode]; ok && entry.ConnectedAt.Before(previous.ConnectedAt) {
 		return false
 	}
 	modes[mode] = entry

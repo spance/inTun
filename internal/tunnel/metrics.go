@@ -4,6 +4,7 @@ import "time"
 
 type trafficMeter struct {
 	total, last, rate int64
+	pending           int64
 }
 
 // Transport counters are per connection and may reset independently.
@@ -18,7 +19,13 @@ func (m *trafficMeter) sample(current int64, elapsed time.Duration) {
 	delta := byteDelta(current, m.last)
 	m.total += delta
 	m.last = current
-	m.rate = int64(float64(delta) / elapsed.Seconds())
+	// Counters are observable immediately. Keep their delta until there
+	// is a nonzero time window in which to measure a rate.
+	m.pending += delta
+	if elapsed > 0 {
+		m.rate = int64(float64(m.pending) / elapsed.Seconds())
+		m.pending = 0
+	}
 }
 
 func (t *Tunnel) resetMetrics() {
@@ -47,7 +54,7 @@ func (t *Tunnel) refreshStats(now time.Time) {
 		return
 	}
 	interval := now.Sub(t.lastSample)
-	if interval <= 0 {
+	if interval < 0 {
 		return
 	}
 	t.lastSample = now

@@ -63,6 +63,27 @@ func TestStopCapturesBytesProducedUntilConnectionCloses(t *testing.T) {
 	}
 }
 
+func TestSampleAtReadyTime(t *testing.T) {
+	now := time.Unix(100, 0)
+	conn := testutil.NewMockConnection()
+	tun := &Tunnel{status: StatusRunning, conn: conn, lastSample: now}
+	conn.SetStats(100, 200)
+	conn.SetPing(45 * time.Millisecond)
+	tun.refreshStats(now)
+	tun.refreshStats(now)
+	s := tun.Snapshot()
+	if s.UploadBytes != 100 || s.DownloadBytes != 200 || s.Latency != 45*time.Millisecond ||
+		s.UploadSpeed != 0 || s.DownloadSpeed != 0 {
+		t.Fatalf("instant sample: %+v", s)
+	}
+	conn.SetStats(300, 400)
+	tun.refreshStats(now.Add(2 * time.Second))
+	s = tun.Snapshot()
+	if s.UploadBytes != 300 || s.DownloadBytes != 400 || s.UploadSpeed != 150 || s.DownloadSpeed != 200 {
+		t.Fatalf("first elapsed interval: %+v", s)
+	}
+}
+
 func TestTunnelUpdateStats(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetStats(1000, 2000)

@@ -72,6 +72,31 @@ func TestHistoryAcrossInstances(t *testing.T) {
 	}
 }
 
+func TestHistorySameTickKeepsLatestMapping(t *testing.T) {
+	dir := t.TempDir()
+	h := OpenHistory(dir)
+	t.Cleanup(h.Close)
+	cfg := session.SSHConfig{Host: "example.com"}
+	spec := session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "80"}
+	now := time.Unix(100, 0)
+	h.remember("lab", cfg, spec, now)
+	udp := spec
+	udp.Protocol = session.UDP
+	h.remember("lab", cfg, udp, now)
+	newer := spec
+	newer.LocalAddr = "9090"
+	h.remember("lab", cfg, newer, now)
+	h.remember("lab", cfg, spec, now.Add(-time.Second))
+	h.Close()
+	reopened := OpenHistory(dir)
+	t.Cleanup(reopened.Close)
+	for _, history := range []*History{h, reopened} {
+		if diff := cmp.Diff([]session.ForwardSpec{newer, udp}, history.recent("lab", cfg)); diff != "" {
+			t.Fatalf("same-tick history (-want +got):\n%s", diff)
+		}
+	}
+}
+
 func TestHistoryScopesToSSHProfile(t *testing.T) {
 	h := OpenHistory("")
 	t.Cleanup(h.Close)
