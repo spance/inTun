@@ -1,0 +1,65 @@
+// Package lab builds disposable workspaces and loopback services for the
+// unmodified intun executable. No fixture opens a personal SSH profile.
+package lab
+
+import (
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spance/intun/tests/e2e/internal/terminal"
+)
+
+type Workspace struct {
+	Home, Local, Remote, SSH, User, Binary string
+}
+
+func New(t *testing.T, binary string) *Workspace {
+	t.Helper()
+	base := t.TempDir()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{Home: filepath.Join(base, "home"), Local: filepath.Join(base, "local"),
+		Remote: filepath.Join(base, "remote"), User: u.Username, Binary: binary}
+	w.SSH = filepath.Join(w.Home, ".ssh")
+	for _, p := range []string{w.SSH, w.Local, w.Remote} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Config(t, "")
+	return w
+}
+
+func Write(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *Workspace) Config(t *testing.T, config string) {
+	t.Helper()
+	Write(t, filepath.Join(w.SSH, "config"), []byte(config))
+}
+
+func (w *Workspace) Command(args ...string) *exec.Cmd {
+	cmd := exec.Command(w.Binary, args...)
+	cmd.Dir = w.Local
+	cmd.Env = []string{"HOME=" + w.Home, "XDG_CONFIG_HOME=" + w.Home, "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
+	return cmd
+}
+
+func (w *Workspace) Start(t *testing.T) *terminal.Terminal {
+	t.Helper()
+	root := filepath.Dir(w.Home)
+	redact := strings.NewReplacer(root, "<scratch>", strings.ReplaceAll(root, "/", " / "), "<scratch>", w.User+"@", "<user>@")
+	a := terminal.Start(t, w.Command(), redact)
+	a.Expect("TUNNELS", "No tunnels")
+	return a
+}

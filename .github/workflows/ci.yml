@@ -21,22 +21,52 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tests/e2e/go.sum
       - name: Formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...
-      - name: Tests with race detector
-        run: go test -race -coverprofile=coverage.out ./...
-      - name: Coverage threshold
-        run: ./scripts/check-coverage.sh coverage.out
+      - name: Tests with race detector and coverage threshold
+        run: make race-coverage
       - name: Vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
       - name: Protocol fuzz smoke tests
         run: |
           go test ./internal/udprelay -run=^$ -fuzz=FuzzFrameRoundTrip -fuzztime=5s
           go test ./internal/platform -run=^$ -fuzz=FuzzReadSOCKSHost -fuzztime=5s
+      - name: Exercise benchmark fixtures
+        run: go test -run '^$' -bench . -benchmem -benchtime=1x ./...
+      - name: Terminal and OpenSSH acceptance
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends expect openssh-server
+          make terminal-test openssh-test
+      - name: Product regression
+        env:
+          INTUN_E2E_BIN: ${{ github.workspace }}/bin/intun
+        run: make e2e-check e2e E2E_FLAGS=-race
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Native tests
+        run: go test -timeout=90s ./...
+      - name: Product smoke
+        if: runner.os == 'macOS'
+        run: make e2e-smoke
 
   cross-build:
     runs-on: ubuntu-latest

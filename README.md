@@ -4,7 +4,7 @@
 
 Interactive SSH Tunnel - A cross-platform SSH tunnel manager with a rich TUI interface, written in pure Go.
 
-[![Go Version](https://img.shields.io/badge/go-1.25%2B-blue)](https://go.dev)
+[![Go Version](https://img.shields.io/badge/go-1.26.12%2B-blue)](https://go.dev)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Preview
@@ -53,7 +53,7 @@ Download the latest release from the [releases page](https://github.com/spance/i
 Launch intun:
 
 ```bash
-./intun
+./bin/intun
 ```
 
 ### Creating Tunnels
@@ -185,6 +185,10 @@ Supported fields:
 
 ## Development
 
+[Architecture](docs/architecture.md) · [Development](docs/development.md) · [Testing](docs/testing.md) · [Acceptance](docs/acceptance.md) · [Troubleshooting](docs/troubleshooting.md)
+
+[Contributing](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Reporting security issues](SECURITY.md)
+
 ```bash
 # Build for current platform
 make build
@@ -195,8 +199,15 @@ make test
 # Optional: local OpenSSH round trips on macOS/Linux (non-root, sshd and ssh-keygen in PATH)
 go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform
 
-# Full gate: formatting, vet, Staticcheck, race tests, 75% coverage, vulnerabilities, secret history
+# Code checks: formatting, vet, Staticcheck, race tests, 85% coverage, vulnerabilities, secret history
 make check
+
+# Drive the actual executable in a PTY (macOS/Linux, non-root, sshd)
+make e2e-smoke
+make e2e
+
+# Release gate: code checks, OpenSSH, terminal, regression and soak
+make acceptance
 
 # Run with version injection
 VERSION=$(git describe --tags)
@@ -215,7 +226,7 @@ Before publishing a release, run the test suite and scan tracked files for sensi
 Set `INTUN_LOG` to enable diagnostics. Logs are created with mode `0600`, rotate at 5 MiB, and keep one backup:
 
 ```bash
-INTUN_LOG=/tmp/intun.log ./intun
+INTUN_LOG=/tmp/intun.log ./bin/intun
 ```
 
 ## License

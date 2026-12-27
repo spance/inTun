@@ -1,5 +1,7 @@
 # Action Feedback & UX Polish
 
+> Archived proposal. For current behavior and shortcuts, see the [user guide](../../../README.md).
+
 ## Problem
 
 Many keypresses in inTun are "silent operations" — when the precondition isn't met, nothing happens and the user gets no feedback. Examples:

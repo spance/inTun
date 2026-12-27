@@ -1,5 +1,7 @@
 # inTun SFTP - Dual-Panel File Manager Design
 
+> Archived proposal. For current behavior and shortcuts, see the [user guide](../../../README.md).
+
 ## Overview
 
 Add an integrated SFTP file manager to inTun. Users select a running tunnel and press `f` to open a dual-panel file browser (local left, remote right) for upload, download, recursive directory sync, and quick file preview — all over the tunnel's existing SSH connection.

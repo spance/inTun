@@ -1,7 +1,9 @@
-.PHONY: build all install clean run fmt-check test race coverage vet staticcheck vuln secrets check
+.PHONY: build all install clean run fmt-check test race coverage race-coverage vet staticcheck vuln secrets check bench terminal-test openssh-test
+.PHONY: e2e e2e-smoke e2e-fault e2e-soak e2e-container e2e-check acceptance
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-s -w -X main.Version=$(VERSION)"
+COVERAGE_PROFILE ?= coverage.out
 
 build:
 	go build -trimpath $(LDFLAGS) -o bin/intun ./cmd/intun
@@ -28,9 +30,44 @@ test:
 race:
 	go test -race ./...
 
-coverage:
-	go test -coverprofile=coverage.out ./...
-	./scripts/check-coverage.sh coverage.out
+race-coverage: TEST_FLAGS += -race
+coverage race-coverage:
+	go test $(TEST_FLAGS) -coverpkg=./... -coverprofile="$(COVERAGE_PROFILE)" ./...
+	./scripts/check-coverage.sh "$(COVERAGE_PROFILE)"
+
+bench:
+	go test -run '^$$' -bench . -benchmem ./...
+
+terminal-test: build
+	expect scripts/terminal-smoke.exp ./bin/intun
+
+openssh-test:
+	go test -tags=openssh -run '^TestOpenSSH$$' -count=1 -timeout=45s ./internal/platform
+
+e2e-check:
+	go vet -C tests/e2e -mod=readonly ./...
+	go run -C tests/e2e honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...
+	go run -C tests/e2e golang.org/x/vuln/cmd/govulncheck@v1.6.0 -test ./...
+
+e2e-smoke:
+	bash scripts/e2e.sh smoke $(E2E_FLAGS) -run '^(TestTerminal|TestTCP|TestSOCKS|TestUDP|TestSFTPFile)$$'
+
+e2e:
+	bash scripts/e2e.sh regression $(E2E_FLAGS) -skip '^TestSoak$$'
+
+e2e-fault:
+	bash scripts/e2e.sh fault $(E2E_FLAGS) -run '^(TestFault|TestHostTrust|TestUDPStartupFailure|TestSFTPCancel)$$'
+
+e2e-soak:
+	bash scripts/e2e.sh soak $(E2E_FLAGS) -run '^TestSoak$$'
+
+e2e-container:
+	docker compose -f tests/e2e/docker/compose.yaml run --build --rm acceptance
+
+# terminal-test builds a versioned binary. Reuse that artifact, including for
+# the remote relay, and run both regression and soak in one test process.
+acceptance: check e2e-check openssh-test terminal-test
+	INTUN_E2E_BIN="$(CURDIR)/bin/intun" bash scripts/e2e.sh acceptance $(E2E_FLAGS)
 
 vet:
 	go vet ./...
@@ -48,4 +85,4 @@ secrets:
 	go run github.com/zricethezav/gitleaks/v8@v8.28.0 detect --no-banner --redact --source .
 	go run github.com/zricethezav/gitleaks/v8@v8.28.0 dir --no-banner --redact .
 
-check: fmt-check vet staticcheck race coverage vuln secrets
+check: fmt-check vet staticcheck race-coverage vuln secrets

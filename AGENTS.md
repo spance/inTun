@@ -45,6 +45,7 @@ internal/
   │   ├── runtime.go           # Generation-safe connection lifecycle
   │   ├── metrics.go           # Cumulative counters and rate sampling
   │   └── history.go           # Last successful mappings per profile and forward mode
+  ├── logging/               # Optional rotating diagnostics and rate limiting
   ├── monitor/
   │   └── monitor.go           # Synchronous statistics sampling at 1s intervals, no network I/O
   ├── sftp/
@@ -63,36 +64,21 @@ internal/
   │   ├── server.go            # Relay options and stream-oriented target entry point
   │   └── command.go           # Hidden intun relay command used over SSH
   └── tui/
-      ├── tui.go / state.go    # Root model, shared notices and application lifetime
-      ├── update.go / keys.go  # Shared focus order for rendering, key presses and paste
-      ├── shortcuts.go / help.go # Contextual command bar and scrollable key reference
-      ├── components.go        # Bubbles v2 text input and help styling
-      ├── selection.go         # Cursor and scroll window for hosts, tunnel types and files
-      ├── auth.go              # Serialized Tea prompt handling and expiry
-      ├── tunnel_list.go       # Shared snapshot and selection for both tunnel views
-      ├── tunnel_grid.go       # Compact table breakpoints and page size
-      ├── tunnel_render.go / tunnel_metrics.go # Detailed routes and aligned traffic columns
-      ├── traffic.go           # Bounded traffic history and flow graph
-      ├── wizard.go            # Host and forward selection; only the root commits drafts
-      ├── host_select.go       # Cached SSH host search and manual destination input
-      ├── tunnel_form.go       # Type, address validation and per-profile recent defaults
-      ├── modal.go             # Reusable full-screen modal overlay
-      ├── tunnel_create_confirm.go # Confirm the exact pending remote UDP bind
-      ├── sftp_page.go         # File browser state, message handling and spinner
-      ├── sftp_session.go      # Session lifetime and cancellable operation generations
-      ├── sftp_panel.go        # Local and remote paths, selections and listings
-      ├── sftp_actions.go      # Browser, confirmation and drawer key handling
-      ├── sftp_commands.go     # Directory navigation Tea commands
-      ├── sftp_file_commands.go # Preview, rename, and refresh Tea commands
-      ├── sftp_sync_commands.go # Preflight, planning, and transfer-result orchestration
-      ├── host_view.go         # Host selector and manual destination rendering
-      ├── tunnel_form_view.go  # Tunnel type and address form rendering
-      ├── overlay_view.go      # Authentication, confirmation, and status overlays
-      ├── sftp_layout.go       # Shared row budget for scrolling, panels and drawers
-      ├── sftp_render.go       # Focused or dual-panel file listings
-      ├── sftp_columns.go      # Common column widths for the header and file rows
-      └── sftp_drawer_view.go  # Preview, rename, loading and transfer progress
+      ├── tui.go / state.go    # Root model, structured notices and application lifetime
+      ├── update.go / keys.go  # Shared input priority, resize and message dispatch
+      ├── create.go            # The only place the UI commits wizard drafts
+      ├── shortcuts.go / help.go # Contextual commands and scrollable reference
+      ├── sftp_page.go / sftp_session.go # Client lifetime and independent job generations
+      ├── sftp_*commands.go    # Navigation, previews, renames, planning and transfer
+      ├── browser/             # SFTP panels, selection, layout, listings and drawers
+      ├── components/          # Safe text, width, navigation and masked dialogs
+      ├── prompt/              # One cancellable authentication challenge
+      ├── theme/               # Palette and reusable terminal styles
+      ├── tunnels/             # Snapshot-driven actions, detailed/table views and traffic
+      └── wizard/              # Host search, defaults, form validation and bind confirmation
 ```
+
+See [architecture](docs/architecture.md) for ownership rules and design decisions.
 
 ## Key Implementation Details
 
@@ -103,7 +89,7 @@ internal/
 - A future combined TCP+UDP UX should group two child ForwardSpecs rather than add a `ProtocolBoth` branch throughout the forwarding stack
 
 ### SSH Connection Flow
-1. Manager.Create()/CreateWithProtocol() builds a ForwardSpec -> executor.Connect()
+1. Manager.Create(CreateRequest) snapshots the SSH profile and ForwardSpec -> executor.Connect()
 2. SSHExecutor.Connect() receives the resolved config and connects to each jump and destination
 3. HostKeyCallback wraps VerifyHostKey() with original host:port
 4. VerifyHostKey() reads ~/.ssh/known_hosts and passes the configured host:port to the verifier
@@ -202,8 +188,10 @@ internal/
 ## Testing
 - TUI tests are grouped by page. Test page behavior directly and use the root model for transitions, cancellation and terminal-size regressions.
 - Mock infrastructure is isolated in internal/testutil and is not linked into the application
-- `make check` runs formatting, vet, Staticcheck, race tests, a 75% total coverage gate, govulncheck, and Gitleaks scans of both Git history and the current worktree
-- CI also runs protocol fuzz smoke tests and five cross-platform builds
+- `make check` runs formatting, vet, Staticcheck, race tests, a 85% total coverage gate, govulncheck, and Gitleaks scans of both Git history and the current worktree
+- CI also runs native tests, loopback OpenSSH, PTY, product regression, protocol fuzz smoke tests, and five cross-platform builds
+- [Product acceptance](docs/acceptance.md) lives in the independent `tests/e2e` module. Drive the public executable, not internal APIs. `make e2e` runs regression; `make acceptance` adds the release gates and soak.
+- See [testing](docs/testing.md) for visual fixture review, benchmarks and optional acceptance commands
 - Optional macOS/Linux acceptance: as a non-root user with sshd and ssh-keygen in PATH, run `go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform`. It uses temporary keys and a single accepted loopback socket per sshd process.
 
 ## Testing Checklist

@@ -1,5 +1,7 @@
 # Action Feedback & UX Polish Implementation Plan
 
+> Archived proposal. For current behavior and shortcuts, see the [user guide](../../../README.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix silent operations with status feedback, merge SFTP upload/download into auto-direction sync, add rename support, fix transfer progress reporting, and add quit confirmation.

@@ -1,0 +1,88 @@
+#!/usr/bin/expect -f
+# Exercise real PTY input, resize and keyboard event types, without a user profile.
+set timeout 8
+log_user 0
+if {$argc != 1} { error "usage: expect terminal-smoke.exp path/to/intun" }
+set binary [file normalize [lindex $argv 0]]
+set home [exec mktemp -d]
+set env(HOME) $home
+set env(XDG_CONFIG_HOME) $home
+set env(TERM) xterm-256color
+unset -nocomplain env(SSH_AUTH_SOCK) env(INTUN_LOG)
+
+proc see {wanted} {
+    global spawn_id
+    expect {
+        -exact $wanted { return }
+        timeout { error "timeout waiting for: $wanted" }
+        eof { error "early exit waiting for: $wanted" }
+    }
+}
+
+proc resize {rows columns} {
+    global tty tcl_platform
+    set flag [expr {$tcl_platform(os) eq "Darwin" ? "-f" : "-F"}]
+    exec stty $flag $tty rows $rows columns $columns
+    # Cover one full polling interval even if no SIGWINCH is delivered.
+    after 700
+}
+
+set failed [catch {
+    set socket [socket -server ignore -myaddr 127.0.0.1 0]
+    set port [lindex [fconfigure $socket -sockname] end]
+    close $socket
+    set stty_init "rows 32 columns 130"
+    spawn -noecho $binary
+    set tty $spawn_out(slave,name)
+    see "No tunnels"
+    send -- "?"
+    see "Keys"
+    send -- "?"
+    see "No tunnels"
+
+    send -- "c"
+    see "Connect to SSH Host"
+    send -- "test@127.0.0.1:$port\r"
+    see "Select Tunnel Type"
+    send -- "\r"
+    see "Tunnel Ports"
+    see "Local Listen"
+    send -- "20080\r"
+    see "Remote Target"
+    resize 14 68
+    send -- "443\r"
+    see "Error"
+
+    # A repeat and a release must not delete the tunnel.
+    send -- "\033\[100;1:2u\033\[100;1:3u"
+    resize 30 145
+    send -- "\t"
+    see "State"
+    see "Route"
+    send -- "?"
+    see "Keys"
+    see "Reconnect"
+    resize 8 32
+    send -- "\033\[F"
+    see "First / last"
+    send -- "?"
+    resize 30 145
+    send -- "\t"
+    see "Connection failed"
+    send -- "\033\[100;1:1u"
+    see "No tunnels"
+    send -- "q"
+    expect {
+        eof {
+            set result [wait]
+            if {[lrange $result 2 end] ne "0 0"} { error "unexpected terminal exit: $result" }
+        }
+        timeout { error "timeout waiting for exit" }
+    }
+} detail]
+file delete -force -- $home
+if {$failed} {
+    puts stderr $detail
+    exit 1
+}
+puts "Terminal smoke passed"

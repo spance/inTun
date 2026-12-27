@@ -4,7 +4,7 @@
 
 Interactive SSH Tunnel - 跨平台 SSH 隧道管理器，基于纯 Go 实现，提供现代化 TUI 界面。
 
-[![Go Version](https://img.shields.io/badge/go-1.25%2B-blue)](https://go.dev)
+[![Go Version](https://img.shields.io/badge/go-1.26.12%2B-blue)](https://go.dev)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 界面预览
@@ -53,7 +53,7 @@ make install    # 构建并复制到 /usr/local/bin/
 启动 intun：
 
 ```bash
-./intun
+./bin/intun
 ```
 
 ### 创建隧道
@@ -185,6 +185,10 @@ Host myserver
 
 ## 开发
 
+[架构设计](docs/architecture.md) · [开发指南](docs/development.md) · [测试指南](docs/testing.md) · [自动化验收](docs/acceptance.md) · [故障排查](docs/troubleshooting.md)
+
+[贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [安全问题反馈](SECURITY.md)
+
 ```bash
 # 本地构建
 make build
@@ -195,8 +199,15 @@ make test
 # 可选：本机 OpenSSH 往返测试（macOS/Linux 普通用户，PATH 中需有 sshd 和 ssh-keygen）
 go test -tags=openssh -run '^TestOpenSSH$' -count=1 ./internal/platform
 
-# 完整门禁：格式、Vet、Staticcheck、竞态测试、75% 覆盖率、漏洞与完整历史机密扫描
+# 代码检查：格式、Vet、Staticcheck、竞态测试、85% 覆盖率、漏洞与完整历史机密扫描
 make check
+
+# 通过伪终端操作实际可执行文件（macOS/Linux 普通用户，需 sshd）
+make e2e-smoke
+make e2e
+
+# 发版门禁：代码检查、OpenSSH、终端、完整回归与连续启停
+make acceptance
 
 # 注入版本号
 VERSION=$(git describe --tags)
@@ -215,7 +226,7 @@ make all    # 全平台编译
 设置 `INTUN_LOG` 启用诊断日志。日志权限固定为 `0600`，达到 5 MiB 时轮转并保留一份备份：
 
 ```bash
-INTUN_LOG=/tmp/intun.log ./intun
+INTUN_LOG=/tmp/intun.log ./bin/intun
 ```
 
 ## 项目结构
@@ -230,10 +241,11 @@ internal/
   ├── platform/            # SSH 连接、主机密钥管理和 SFTP 驱动适配
   ├── testutil/            # 测试专用的模拟连接与执行器
   ├── tunnel/              # 隧道生命周期管理（线程安全）
+  ├── logging/             # 可选诊断日志、轮转与限频
   ├── monitor/             # 统计监控（同步更新）
   ├── sftp/                # SFTP 读写、同步、预览、重命名
   ├── udprelay/            # UDP 帧协议、角色中继、association 生命周期
-  └── tui/                 # TUI 模型、共享 modal、SFTP 动作与渲染
+  └── tui/                 # 事件协调、隧道列表、向导、SFTP 面板、认证和共享组件
 ```
 
 ## 许可协议

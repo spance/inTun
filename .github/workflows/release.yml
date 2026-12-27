@@ -17,7 +17,14 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: make check
+          cache-dependency-path: |
+            go.sum
+            tests/e2e/go.sum
+      - name: Release acceptance
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends expect openssh-server
+          make acceptance
 
   release:
     needs: test

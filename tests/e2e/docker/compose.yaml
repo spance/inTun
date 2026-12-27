@@ -1,0 +1,12 @@
+services:
+  acceptance:
+    build:
+      context: ../../..
+      dockerfile: tests/e2e/docker/Dockerfile
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=128m

@@ -1,5 +1,7 @@
 # SFTP TUI Visual Polish Implementation Plan
 
+> Archived proposal. For current behavior and shortcuts, see the [user guide](../../../README.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Upgrade SFTP dual-panel visuals to Modern Minimal style with Catppuccin Mocha colors and bubbles/progress component.

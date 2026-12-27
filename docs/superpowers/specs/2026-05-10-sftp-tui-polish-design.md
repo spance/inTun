@@ -1,5 +1,7 @@
 # SFTP TUI Visual Polish — Modern Minimal
 
+> Archived proposal. For current behavior and shortcuts, see the [user guide](../../../README.md).
+
 ## Goal
 
 Upgrade the SFTP dual-panel file manager and transfer progress UI from functional to modern-minimal, using Catppuccin Mocha color system and the `bubbles/progress` component.
