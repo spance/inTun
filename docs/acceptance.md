@@ -77,15 +77,42 @@ then repeats the request through inTun and SSH. It needs IPv6 loopback,
 not public IPv6 connectivity.
 
 - **PASS**: both paths returned the expected bytes.
-- **SKIP**: the OS explicitly reported IPv6 unavailable during direct listen
-  or dial. This is not a successful IPv6 test. Set
+- **SKIP**: IPv6 loopback was unavailable, or Windows specifically denied
+  the test process's direct `ConnectEx` to `::1` (`BLOCKED`, Winsock 10013).
+  Inspect the subtest, not the parent group's PASS: IPv6 forwarding was
+  **not tested**. Set
   `$env:INTUN_E2E_REQUIRE_IPV6 = '1'` in PowerShell to require IPv6 locally.
   CI, release workflows and `make acceptance` always require it.
-- **FAIL**: check whether the direct probe succeeded. Permission errors,
+- **FAIL**: check whether the direct probe succeeded. Other permission errors,
   timeouts, refused connections and incorrect responses fail the probe.
   After the direct probe succeeds, any proxy failure fails the test. For
   embedded SSH, look for `last SSH server diagnostic` for the peer's
   rejection reason; a SOCKS status alone cannot identify the OS error.
+
+For `BLOCKED`, the listener opened but Windows denied the connection from
+the Go test process, not from `intun.exe`. This does not identify which
+policy denied access. If filtering audits are available, check Windows
+Security [event 5157](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-5157)
+at the test time for the application, `::1` and the temporary destination
+port in the error. A missing event is inconclusive. Keep event details
+private and leave security controls enabled.
+
+To compare with a separate process, run this loopback-only PowerShell check.
+It opens its own temporary listener; the test's old port is already closed.
+
+```powershell
+$ip = [Net.IPAddress]::IPv6Loopback
+$listener = [Net.Sockets.TcpListener]::new($ip, 0)
+$client = [Net.Sockets.TcpClient]::new($ip.AddressFamily)
+try {
+    $listener.Start()
+    $client.Connect($ip, $listener.LocalEndpoint.Port)
+    'PowerShell IPv6 loopback connected'
+} finally {
+    $client.Dispose()
+    $listener.Stop()
+}
+```
 
 ## Contract
 

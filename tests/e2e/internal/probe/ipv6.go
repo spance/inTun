@@ -30,22 +30,28 @@ func ipv6PreflightFailed(t *testing.T, err error) {
 	if code, ok := errors.AsType[syscall.Errno](err); ok {
 		err = fmt.Errorf("%w (OS error %d)", err, code)
 	}
-	if canSkipIPv6(err) {
-		t.Skipf("IPv6 loopback unavailable before SOCKS5; IPv6 forwarding not tested: %v", err)
+	required := os.Getenv("INTUN_E2E_REQUIRE_IPV6") == "1"
+	if reason := ipv6SkipReason(err, required); reason != "" {
+		t.Skipf("%s before SOCKS5; IPv6 forwarding not tested: %v", reason, err)
 	}
 	t.Fatalf("direct IPv6 loopback failed before SOCKS5: %v", err)
 }
 
-// Only classify OS errors from the direct probe, never SOCKS replies, HTTP
-// mismatches, timeouts, permission errors or refused connections.
-func canSkipIPv6(err error) bool {
-	if os.Getenv("INTUN_E2E_REQUIRE_IPV6") == "1" {
-		return false
+const ipv6Unavailable = "IPv6 loopback unavailable"
+
+// Only the direct probe can report a missing prerequisite. After it succeeds,
+// every proxy failure is a test failure regardless of its error code.
+func ipv6SkipReason(err error, required bool) string {
+	if required {
+		return ""
 	}
 	op, ok := errors.AsType[*net.OpError](err)
 	if !ok || (op.Op != "listen" && op.Op != "dial") {
-		return false
+		return ""
 	}
 	code, ok := errors.AsType[syscall.Errno](op.Err)
-	return ok && unavailableIPv6Code(code)
+	if !ok {
+		return ""
+	}
+	return localIPv6Issue(op, code)
 }

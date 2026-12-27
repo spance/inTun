@@ -16,7 +16,6 @@ func directError(op string, code syscall.Errno) error {
 }
 
 func TestIPv6PreflightKeepsFailures(t *testing.T) {
-	t.Setenv("INTUN_E2E_REQUIRE_IPV6", "")
 	for _, err := range []error{
 		errors.New("network unreachable"),
 		directError("dial", syscall.ECONNREFUSED),
@@ -24,7 +23,7 @@ func TestIPv6PreflightKeepsFailures(t *testing.T) {
 		directError("listen", syscall.EADDRINUSE),
 		directError("dial", syscall.ETIMEDOUT),
 	} {
-		if canSkipIPv6(err) {
+		if ipv6SkipReason(err, false) != "" {
 			t.Errorf("must not skip: %v", err)
 		}
 	}
@@ -32,15 +31,16 @@ func TestIPv6PreflightKeepsFailures(t *testing.T) {
 
 func checkUnavailable(t *testing.T, code syscall.Errno) {
 	t.Helper()
-	t.Setenv("INTUN_E2E_REQUIRE_IPV6", "")
-	if !canSkipIPv6(directError("dial", code)) || !canSkipIPv6(directError("listen", code)) {
-		t.Errorf("did not detect unavailable IPv6: %v", code)
+	for _, op := range []string{"dial", "listen"} {
+		err := directError(op, code)
+		if ipv6SkipReason(err, false) != ipv6Unavailable {
+			t.Errorf("did not detect unavailable IPv6: %v", err)
+		}
+		if ipv6SkipReason(err, true) != "" {
+			t.Errorf("strict acceptance skipped %v", err)
+		}
 	}
-	if canSkipIPv6(directError("read", code)) {
+	if ipv6SkipReason(directError("read", code), false) != "" {
 		t.Errorf("unexpected skip after connect: %v", code)
-	}
-	t.Setenv("INTUN_E2E_REQUIRE_IPV6", "1")
-	if canSkipIPv6(directError("dial", code)) {
-		t.Errorf("strict acceptance skipped IPv6: %v", code)
 	}
 }

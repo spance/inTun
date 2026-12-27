@@ -2,13 +2,16 @@
 
 package probe
 
-import "syscall"
+import (
+	"net"
+	"syscall"
+)
 
-func unavailableIPv6Code(code syscall.Errno) bool {
+func localIPv6Issue(_ *net.OpError, code syscall.Errno) string {
 	switch code {
 	case syscall.EAFNOSUPPORT, syscall.EPROTONOSUPPORT, syscall.EADDRNOTAVAIL,
 		syscall.ENETUNREACH, syscall.EHOSTUNREACH:
-		return true
+		return ipv6Unavailable
 	}
-	return false
+	return ""
 }
