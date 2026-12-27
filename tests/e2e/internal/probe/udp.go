@@ -59,7 +59,7 @@ func (e *Echo) Exchange(t *testing.T, listen string) {
 	buf := make([]byte, 65535)
 	sizes := []int{17, 0, 1400, 8192}
 	// macOS can reject a 32 KiB datagram at the sender before it reaches the relay.
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS != "darwin" {
 		sizes = append(sizes, 32768)
 	}
 	for _, n := range sizes {

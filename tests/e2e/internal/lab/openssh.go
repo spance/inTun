@@ -10,16 +10,9 @@ import (
 	"time"
 )
 
-// OpenSSH starts one inetd-mode sshd per accepted socket. It cannot serve
+// serveOpenSSH starts one inetd-mode sshd per accepted socket. It cannot serve
 // shells or read the account's authorized_keys. File operations start in Remote.
-func (s *Endpoint) OpenSSH(t *testing.T) {
-	t.Helper()
-	s.OpenSSHForwarding(t, "yes")
-}
-
-// OpenSSHForwarding can reject the opposite direction even when the client
-// and server share one loopback network namespace.
-func (s *Endpoint) OpenSSHForwarding(t *testing.T, direction string) {
+func (s *Endpoint) serveOpenSSH(t *testing.T, direction string) {
 	t.Helper()
 	path, err := exec.LookPath("sshd")
 	if err != nil {

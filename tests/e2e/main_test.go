@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -33,6 +34,9 @@ func run(m *testing.M) int {
 		}
 		defer os.RemoveAll(tmp)
 		binary = filepath.Join(tmp, "intun")
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
 		build := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-o", binary, "./cmd/intun")
 		build.Dir = "../.."
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr

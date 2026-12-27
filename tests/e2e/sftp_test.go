@@ -102,9 +102,7 @@ func TestSFTPFile(t *testing.T) {
 					assertFile(t, dst, data)
 				}
 				assertFile(t, src, data)
-				if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != 0600 {
-					t.Fatal("private destination permissions changed")
-				}
+				checkFileMode(t, dst)
 				noTemps(t, d.destination)
 				a.CloseFiles()
 				a.QuitActive()

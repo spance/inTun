@@ -17,7 +17,7 @@ import (
 func openSSH(t *testing.T) *lab.Endpoint {
 	t.Helper()
 	s := lab.Prepare(t, lab.New(t, binary), nil)
-	s.OpenSSH(t)
+	s.ServeSSH(t)
 	return s
 }
 
@@ -32,7 +32,7 @@ func TestTCP(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := lab.Prepare(t, lab.New(t, binary), nil)
-			s.OpenSSHForwarding(t, strings.ToLower(tc.route))
+			s.ServeForwarding(t, strings.ToLower(tc.route))
 			s.Hold()
 			target := probe.HTTPServer(t)
 			listen := probe.Address(t, "tcp")
@@ -109,7 +109,7 @@ func TestProxyJump(t *testing.T) {
 	jump := lab.Prepare(t, lab.New(t, binary), nil)
 	// Use the same disposable client identity at each hop, distinct host keys.
 	lab.Write(t, filepath.Join(jump.SSH, "authorized"), read(t, filepath.Join(end.SSH, "authorized")))
-	jump.OpenSSH(t)
+	jump.ServeSSH(t)
 	end.Config(t, end.Profile("lab")+" ProxyJump bastion\n"+jump.Profile("bastion"))
 	lab.Write(t, filepath.Join(end.SSH, "known_hosts"), append(read(t, filepath.Join(end.SSH, "known_hosts")), read(t, filepath.Join(jump.SSH, "known_hosts"))...))
 	jump.Hold()

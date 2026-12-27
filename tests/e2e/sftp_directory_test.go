@@ -31,14 +31,7 @@ func TestSFTPDirectory(t *testing.T) {
 				lab.Write(t, filepath.Join(dst, "report"), old)
 				lab.Write(t, filepath.Join(dst, "only-here"), old)
 				if action == "SkipSpecial" {
-					for link, path := range map[string]string{"cycle": ".", "alias": "report", "broken": "missing"} {
-						if err := os.Symlink(path, filepath.Join(src, link)); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if err := os.WriteFile(filepath.Join(src, "denied"), old, 0000); err != nil {
-						t.Fatal(err)
-					}
+					specialFiles(t, src)
 				}
 				a := browser(t, s)
 				a.SelectFirst(remote, "tree/")

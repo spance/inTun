@@ -126,7 +126,9 @@ func TestFault(t *testing.T) {
 		a := pages.App{Terminal: s.Start(t)}
 		check := a.Forbid("Running")
 		a.Map(pages.RemoteUDP, occupied.Addr, probe.UDPServer(t).Addr)
-		a.Expect("Error", "Reconnect", "UDP_LISTEN_FAILED", "address already in use", occupied.Addr)
+		// The OS translates the bind message. Check the failure code, address
+		// and that the original listener still owns the socket.
+		a.Expect("Error", "Reconnect", "UDP_LISTEN_FAILED", occupied.Addr)
 		check()
 		occupied.Exchange(t, occupied.Addr)
 		a.Quit()

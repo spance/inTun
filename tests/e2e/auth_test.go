@@ -118,7 +118,7 @@ func TestEncryptedIdentity(t *testing.T) {
 		t.Run(map[bool]string{false: "Unlock", true: "Cancel"}[cancel], func(t *testing.T) {
 			phrase := "fixture-only"
 			s := lab.Prepare(t, lab.New(t, binary), []byte(phrase))
-			s.OpenSSH(t)
+			s.ServeSSH(t)
 			a := pages.App{Terminal: s.Start(t)}
 			listen := probe.Address(t, "tcp")
 			a.Map(pages.LocalTCP, listen, probe.HTTPServer(t))

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,17 +16,22 @@ import (
 
 type Workspace struct {
 	Home, Local, Remote, SSH, User, Binary string
+	AgentSocket                            string
 }
 
 func New(t *testing.T, binary string) *Workspace {
 	t.Helper()
 	base := t.TempDir()
-	u, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
+	username := "fixture"
+	if runtime.GOOS != "windows" {
+		u, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		username = u.Username
 	}
 	w := &Workspace{Home: filepath.Join(base, "home"), Local: filepath.Join(base, "local"),
-		Remote: filepath.Join(base, "remote"), User: u.Username, Binary: binary}
+		Remote: filepath.Join(base, "remote"), User: username, Binary: binary}
 	w.SSH = filepath.Join(w.Home, ".ssh")
 	for _, p := range []string{w.SSH, w.Local, w.Remote} {
 		if err := os.MkdirAll(p, 0700); err != nil {
@@ -51,14 +57,28 @@ func (w *Workspace) Config(t *testing.T, config string) {
 func (w *Workspace) Command(args ...string) *exec.Cmd {
 	cmd := exec.Command(w.Binary, args...)
 	cmd.Dir = w.Local
-	cmd.Env = []string{"HOME=" + w.Home, "XDG_CONFIG_HOME=" + w.Home, "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=" + w.Home, "XDG_CONFIG_HOME=" + w.Home, "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8"}
+	if runtime.GOOS == "windows" {
+		// Go resolves SSH profiles through USERPROFILE and history through APPDATA.
+		// The executable and the relay must never inherit a real profile or agent.
+		system := os.Getenv("SystemRoot")
+		cmd.Env = append(cmd.Env, "SystemRoot="+system, "PATH="+filepath.Join(system, "System32"),
+			"USERPROFILE="+w.Home, "APPDATA="+w.Home, "LOCALAPPDATA="+w.Home,
+			"TEMP="+w.Home, "TMP="+w.Home, "USERNAME="+w.User)
+	} else {
+		cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin")
+	}
+	if w.AgentSocket != "" {
+		cmd.Env = append(cmd.Env, "SSH_AUTH_SOCK="+w.AgentSocket)
+	}
 	return cmd
 }
 
 func (w *Workspace) Start(t *testing.T) *terminal.Terminal {
 	t.Helper()
 	root := filepath.Dir(w.Home)
-	redact := strings.NewReplacer(root, "<scratch>", strings.ReplaceAll(root, "/", " / "), "<scratch>", w.User+"@", "<user>@")
+	slash := filepath.ToSlash(root)
+	redact := strings.NewReplacer(root, "<scratch>", slash, "<scratch>", strings.ReplaceAll(slash, "/", " / "), "<scratch>", w.User+"@", "<user>@")
 	a := terminal.Start(t, w.Command(), redact)
 	a.Expect("TUNNELS", "No tunnels")
 	return a
