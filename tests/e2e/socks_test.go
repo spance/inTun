@@ -19,15 +19,15 @@ func TestSOCKS(t *testing.T) {
 	a.Expect("Running", "DYNAMIC")
 	target := probe.HTTPServer(t)
 	_, port, _ := net.SplitHostPort(target)
-	for _, tc := range []struct{ name, addr string }{
-		{"IPv4", target}, {"Domain", "localhost:" + port}, {"IPv6", probe.HTTP6Server(t)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := probe.HTTPVia(proxy, tc.addr, []byte("through socks")); err != nil {
-				t.Fatal(err)
-			}
-		})
+	roundTrip := func(t *testing.T, addr string) {
+		t.Helper()
+		if err := probe.HTTPVia(proxy, addr, []byte("through socks")); err != nil {
+			t.Fatalf("SOCKS5 round trip: %v", err)
+		}
 	}
+	t.Run("IPv4", func(t *testing.T) { roundTrip(t, target) })
+	t.Run("Domain", func(t *testing.T) { roundTrip(t, "localhost:"+port) })
+	t.Run("IPv6", func(t *testing.T) { roundTrip(t, probe.HTTP6Server(t)) })
 	for _, tc := range []struct {
 		name        string
 		data, reply []byte

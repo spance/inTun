@@ -9,7 +9,19 @@ import (
 )
 
 func TestNegotiateSOCKS5HandlesFragmentedDomainRequest(t *testing.T) {
+	host := "example.com"
+	checkFragmentedSOCKS5(t, socksDomain, append([]byte{byte(len(host))}, host...), "example.com:443")
+}
+
+func TestNegotiateSOCKS5IPv6(t *testing.T) {
+	// The wire format must work even on a host with no IPv6 loopback.
+	checkFragmentedSOCKS5(t, socksIPv6, net.IPv6loopback, "[::1]:443")
+}
+
+func checkFragmentedSOCKS5(t *testing.T, kind byte, address []byte, want string) {
+	t.Helper()
 	server, client := net.Pipe()
+	defer server.Close()
 	defer client.Close()
 
 	target := make(chan string, 1)
@@ -32,8 +44,7 @@ func TestNegotiateSOCKS5HandlesFragmentedDomainRequest(t *testing.T) {
 		t.Fatalf("method reply = %#v", method)
 	}
 
-	host := "example.com"
-	request := append([]byte{socksVersion, socksConnect, 0, socksDomain, byte(len(host))}, []byte(host)...)
+	request := append([]byte{socksVersion, socksConnect, 0, kind}, address...)
 	request = append(request, 0x01, 0xbb)
 	for _, value := range request {
 		writeFragments(t, client, []byte{value})
@@ -41,8 +52,8 @@ func TestNegotiateSOCKS5HandlesFragmentedDomainRequest(t *testing.T) {
 
 	select {
 	case got := <-target:
-		if got != "example.com:443" {
-			t.Fatalf("target = %q", got)
+		if got != want {
+			t.Fatalf("target = %q, want %q", got, want)
 		}
 	case err := <-errs:
 		t.Fatal(err)

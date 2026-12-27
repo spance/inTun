@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  INTUN_E2E_REQUIRE_IPV6: "1"
+
 jobs:
   test:
     runs-on: ubuntu-latest

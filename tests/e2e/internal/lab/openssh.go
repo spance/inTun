@@ -54,9 +54,7 @@ func (s *Endpoint) serveOpenSSH(t *testing.T, direction string) {
 		}
 		if err := cmd.Wait(); err != nil && ctx.Err() == nil && diag.Len() > 0 {
 			msg := strings.NewReplacer(s.User, "<user>", s.Home, "<scratch>").Replace(diag.String())
-			s.mu.Lock()
-			s.diagnostic = strings.TrimSpace(msg)
-			s.mu.Unlock()
+			s.recordDiagnostic(strings.TrimSpace(msg))
 		}
 	})
 }

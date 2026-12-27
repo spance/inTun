@@ -26,7 +26,7 @@ try {
 
     $flags = @('-mod=readonly', '-count=1', '-timeout=12m', $format)
     if ($Run) { $flags += @('-run', $Run) }
-    go test -C tests/e2e @flags .
+    go test -C tests/e2e @flags ./...
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 } finally {
     Pop-Location

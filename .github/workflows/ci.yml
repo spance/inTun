@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  INTUN_E2E_REQUIRE_IPV6: "1"
+
 jobs:
   quality:
     runs-on: ubuntu-latest

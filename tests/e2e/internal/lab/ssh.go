@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"runtime"
@@ -52,7 +53,7 @@ func (s *Endpoint) ServeForwarding(t *testing.T, direction string) {
 				"cancel-tcpip-forward": reverse.HandleSSHRequest,
 			},
 			ChannelHandlers: map[string]ssh.ChannelHandler{
-				"direct-tcpip": ssh.DirectTCPIPHandler,
+				"direct-tcpip": s.directTCPIP,
 				"session":      ssh.DefaultSessionHandler,
 			},
 			SessionRequestCallback: func(_ ssh.Session, request string) bool {
@@ -62,6 +63,22 @@ func (s *Endpoint) ServeForwarding(t *testing.T, direction string) {
 		}
 		server.HandleConn(conn)
 	})
+}
+
+// SOCKS5 replies carry only a status byte. Keep the peer's original dial
+// error for failed tests without changing the SSH handler or its decisions.
+type forwardingChannel struct {
+	gossh.NewChannel
+	endpoint *Endpoint
+}
+
+func (ch forwardingChannel) Reject(reason gossh.RejectionReason, message string) error {
+	ch.endpoint.recordDiagnostic(fmt.Sprintf("direct-tcpip rejected (%s): %s", reason, message))
+	return ch.NewChannel.Reject(reason, message)
+}
+
+func (s *Endpoint) directTCPIP(server *ssh.Server, conn *gossh.ServerConn, ch gossh.NewChannel, ctx ssh.Context) {
+	ssh.DirectTCPIPHandler(server, conn, forwardingChannel{ch, s}, ctx)
 }
 
 func (s *Endpoint) serveFiles(session ssh.Session) {

@@ -16,13 +16,7 @@ func HTTPServer(t *testing.T) string {
 	t.Helper()
 	return httpServer(t, nil)
 }
-func HTTP6Server(t *testing.T) string {
-	l, err := net.Listen("tcp6", "[::1]:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return httpServer(t, l)
-}
+
 func httpServer(t *testing.T, listener net.Listener) string {
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/echo" || r.Method != "POST" {

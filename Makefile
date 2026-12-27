@@ -46,6 +46,7 @@ openssh-test:
 
 e2e-check:
 	go vet -C tests/e2e -mod=readonly ./...
+	go test -C tests/e2e -mod=readonly ./internal/...
 	go run -C tests/e2e honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...
 	go run -C tests/e2e golang.org/x/vuln/cmd/govulncheck@v1.6.0 -test ./...
 
@@ -67,7 +68,7 @@ e2e-container:
 # terminal-test builds a versioned binary. Reuse that artifact, including for
 # the remote relay, and run both regression and soak in one test process.
 acceptance: check e2e-check openssh-test terminal-test
-	INTUN_E2E_BIN="$(CURDIR)/bin/intun" bash scripts/e2e.sh acceptance $(E2E_FLAGS)
+	INTUN_E2E_REQUIRE_IPV6=1 INTUN_E2E_BIN="$(CURDIR)/bin/intun" bash scripts/e2e.sh acceptance $(E2E_FLAGS)
 
 vet:
 	go vet ./...

@@ -62,11 +62,25 @@ func listen(t *testing.T, w *Workspace) *Endpoint {
 		s.Release()
 		s.Drop()
 		s.wg.Wait()
-		if t.Failed() && s.diagnostic != "" {
-			t.Logf("last sshd diagnostic: %.300s", s.diagnostic)
+		if t.Failed() {
+			if msg := s.lastDiagnostic(); msg != "" {
+				t.Logf("last SSH server diagnostic: %.300s", msg)
+			}
 		}
 	})
 	return s
+}
+
+func (s *Endpoint) recordDiagnostic(msg string) {
+	s.mu.Lock()
+	s.diagnostic = msg
+	s.mu.Unlock()
+}
+
+func (s *Endpoint) lastDiagnostic() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.diagnostic
 }
 
 func Prepare(t *testing.T, w *Workspace, phrase []byte) *Endpoint {

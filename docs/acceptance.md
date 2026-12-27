@@ -16,6 +16,7 @@ rights, OpenSSH service or personal credentials are needed.
 .\scripts\acceptance.ps1                         # Vet both modules, unit tests, all scenarios and soak
 .\scripts\acceptance.ps1 -Run '^TestWindows'     # Only Windows-specific scenarios
 .\scripts\acceptance.ps1 -E2EOnly                # All executable scenarios, including soak
+.\scripts\acceptance.ps1 -Run '^TestSOCKS$/^IPv6$'  # Isolate IPv6 forwarding
 ```
 
 The script checks both the host and target Go OS. If your execution policy
@@ -44,7 +45,7 @@ network access for the usual code checks.
 | --- | --- |
 | `make e2e-smoke` | Terminal, TCP, SOCKS5, UDP and single-file transfers |
 | `make e2e` | All product scenarios except soak |
-| `make e2e-check` | Vet, Staticcheck and vulnerability scan for the independent test module |
+| `make e2e-check` | Harness tests, vet, Staticcheck and vulnerability scan for the independent test module |
 | `make e2e-fault` | Trust, handshake, listener conflicts, disconnects, relay failures and SFTP cancellation |
 | `make e2e-soak` | 30 cycles each of Local TCP and Remote UDP; override with `INTUN_SOAK_CYCLES` |
 | `make acceptance` | Code checks, independent OpenSSH and Expect checks, then regression and soak using the same versioned build |
@@ -68,6 +69,23 @@ The failure log includes recent expectations with timings and the last
 virtual screen. Input bytes are not logged. Review diagnostics for local
 details before sharing. CI adds per-group results and times to the job summary
 without uploading SSH directories, screenshots or raw terminal recordings.
+
+### SOCKS5 IPv6
+
+`TestSOCKS/IPv6` binds a local `[::1]` HTTP server, checks a direct echo,
+then repeats the request through inTun and SSH. It needs IPv6 loopback,
+not public IPv6 connectivity.
+
+- **PASS**: both paths returned the expected bytes.
+- **SKIP**: the OS explicitly reported IPv6 unavailable during direct listen
+  or dial. This is not a successful IPv6 test. Set
+  `$env:INTUN_E2E_REQUIRE_IPV6 = '1'` in PowerShell to require IPv6 locally.
+  CI, release workflows and `make acceptance` always require it.
+- **FAIL**: check whether the direct probe succeeded. Permission errors,
+  timeouts, refused connections and incorrect responses fail the probe.
+  After the direct probe succeeds, any proxy failure fails the test. For
+  embedded SSH, look for `last SSH server diagnostic` for the peer's
+  rejection reason; a SOCKS status alone cannot identify the OS error.
 
 ## Contract
 
