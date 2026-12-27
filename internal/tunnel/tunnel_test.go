@@ -51,7 +51,7 @@ func TestTunnelObservesFailuresWithoutMonitor(t *testing.T) {
 	for _, stop := range []bool{false, true} {
 		exec := testutil.NewMockExecutor()
 		manager := newTestManager(exec)
-		tun, err := manager.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		tun, err := manager.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 		if err != nil {
 			t.Fatal(err)
 		}

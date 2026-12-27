@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// JoinRemotePath uses remote slash semantics regardless of the client platform.
 func JoinRemotePath(base string, parts ...string) string {
 	path := strings.TrimRight(base, "/")
 	for _, part := range parts {
@@ -27,6 +28,7 @@ func JoinRemotePath(base string, parts ...string) string {
 	return path
 }
 
+// RemoteDir returns a parent using remote path syntax.
 func RemoteDir(remotePath string) string {
 	dir := pathpkg.Dir(remotePath)
 	if dir == "." {
@@ -35,6 +37,7 @@ func RemoteDir(remotePath string) string {
 	return dir
 }
 
+// RemoteBase extracts the last remote path component.
 func RemoteBase(remotePath string) string {
 	return pathpkg.Base(remotePath)
 }

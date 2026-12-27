@@ -116,7 +116,7 @@ func TestManagerRemembersOnlyReadyForwards(t *testing.T) {
 	const name = "test"
 	create := func(port string) *Tunnel {
 		t.Helper()
-		created, err := m.Create(name, cfg, session.Local, port, "80")
+		created, err := m.Create(CreateRequest{Name: name, Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: port, RemoteAddr: "80"}})
 		if err != nil {
 			t.Fatal(err)
 		}

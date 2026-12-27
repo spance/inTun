@@ -5,6 +5,7 @@ import (
 	"os"
 )
 
+// ReadRemoteDir lists one remote directory without following its child links.
 func (s *Client) ReadRemoteDir(ctx context.Context, path string) ([]FileEntry, error) {
 	fs, done, err := s.beginOperation(ctx)
 	if err != nil {
@@ -25,6 +26,7 @@ func (s *Client) ReadRemoteDir(ctx context.Context, path string) ([]FileEntry, e
 	return entries, nil
 }
 
+// ReadLocalDir lists a local directory using the browser's ordering rules.
 func ReadLocalDir(path string) ([]FileEntry, error) {
 	infos, err := os.ReadDir(path)
 	if err != nil {

@@ -17,6 +17,7 @@ const (
 
 // Frames use a fixed header: magic(2), version(1), type(1), association(4), payload length(4).
 
+// FrameType identifies a data or control message on the relay stream.
 type FrameType uint8
 
 const (
@@ -26,6 +27,8 @@ const (
 	FrameError
 )
 
+// Frame carries at most one datagram. Association zero is reserved for session
+// control.
 type Frame struct {
 	Type          FrameType
 	AssociationID uint32
@@ -38,6 +41,7 @@ var (
 	ErrProtocolVersion = errors.New("unsupported UDP relay protocol version")
 )
 
+// ReadFrame reads one complete header and bounds the payload before allocation.
 func ReadFrame(r io.Reader) (Frame, error) {
 	var header [frameHeaderSize]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
@@ -68,6 +72,7 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	}, nil
 }
 
+// WriteFrame serializes one frame; concurrent senders must share a Writer.
 func WriteFrame(w io.Writer, frame Frame) error {
 	if frame.Type < FrameReady || frame.Type > FrameError {
 		return fmt.Errorf("%w: unknown type %d", ErrInvalidFrame, frame.Type)
@@ -87,15 +92,18 @@ func WriteFrame(w io.Writer, frame Frame) error {
 	return writeAll(w, frame.Payload)
 }
 
+// Writer prevents header and payload interleaving across concurrent associations.
 type Writer struct {
 	w  io.Writer
 	mu sync.Mutex
 }
 
+// NewWriter wraps an output stream without assuming ownership.
 func NewWriter(w io.Writer) *Writer {
 	return &Writer{w: w}
 }
 
+// Write holds the lock across both header and payload writes.
 func (w *Writer) Write(frame Frame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

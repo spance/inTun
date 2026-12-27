@@ -10,11 +10,15 @@ import (
 
 var loopbackAddr = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
+// ForwardAddressOptions controls whether explicit hosts and ephemeral ports are
+// legal.
 type ForwardAddressOptions struct {
 	AllowHost     bool
 	AllowZeroPort bool
 }
 
+// ParseForwardAddress normalizes bare ports to IPv4 loopback and requires brackets
+// for IPv6 hosts.
 func ParseForwardAddress(value string, options ForwardAddressOptions) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -44,6 +48,8 @@ func ParseForwardAddress(value string, options ForwardAddressOptions) (string, e
 	return net.JoinHostPort(host, strconv.Itoa(int(port))), nil
 }
 
+// ForwardAddress expands bare ports for dialing. Use ParseForwardAddress to reject
+// invalid user input.
 func ForwardAddress(addr string) string {
 	normalized, err := ParseForwardAddress(addr, ForwardAddressOptions{
 		AllowHost:     true,

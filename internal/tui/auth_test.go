@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/tui/prompt"
 )
 
 func TestPromptModeHostKey(t *testing.T) {
@@ -25,10 +26,10 @@ func TestPromptModeHostKey(t *testing.T) {
 		Response:    respChan,
 	}
 
-	authMsg := authRequestMsg{request: req}
+	authMsg := prompt.RequestMsg{Request: req}
 	m = updateModel(m, authMsg)
 
-	if m.auth.current == nil {
+	if !m.auth.Active() {
 		t.Error("auth request should activate the prompt")
 	}
 
@@ -58,7 +59,7 @@ func TestPromptModePassword(t *testing.T) {
 		Response:   respChan,
 	}
 
-	authMsg := authRequestMsg{request: req}
+	authMsg := prompt.RequestMsg{Request: req}
 	m = updateModel(m, authMsg)
 
 	m = updateModel(m, keyMsg("t"))
@@ -66,8 +67,8 @@ func TestPromptModePassword(t *testing.T) {
 	m = updateModel(m, keyMsg("s"))
 	m = updateModel(m, keyMsg("t"))
 
-	if m.auth.input != "test" {
-		t.Errorf("promptInput = %q, want %q", m.auth.input, "test")
+	if !strings.Contains(stripANSI(m.View().Content), "[****]") {
+		t.Fatal("secret was not masked")
 	}
 
 	m = updateModel(m, keyEnter())
@@ -96,7 +97,7 @@ func TestViewPromptModeHostKey(t *testing.T) {
 		Fingerprint: "SHA256:abc123",
 		Response:    respChan,
 	}
-	m.auth.current = &req
+	m.auth.Show(t.Context(), req)
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -113,14 +114,11 @@ func TestViewPromptModeHostKey(t *testing.T) {
 	if !strings.Contains(clean, "Accept") {
 		t.Error("Prompt mode should show Accept option")
 	}
-	if lineIndex(clean, "Name") != lineIndex(normal, "Name") {
-		t.Error("Prompt should overlay the main screen without pushing the table down")
-	}
+	assertTunnelMasked(t, normal, clean)
 }
 
 func TestViewPromptModePassword(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.auth.input = "testpassword"
 
 	respChan := make(chan session.AuthResponse, 1)
 	req := session.AuthRequest{
@@ -129,7 +127,8 @@ func TestViewPromptModePassword(t *testing.T) {
 		RetryCount: 1,
 		Response:   respChan,
 	}
-	m.auth.current = &req
+	m.auth.Show(t.Context(), req)
+	m.auth.Paste("testpassword")
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -150,7 +149,6 @@ func TestViewPromptOverlayFitsMinimumWidth(t *testing.T) {
 	m := newTestModelWithTunnel()
 	m.width = 80
 	m.height = 20
-	m.auth.input = strings.Repeat("x", 120)
 
 	respChan := make(chan session.AuthResponse, 1)
 	req := session.AuthRequest{
@@ -159,7 +157,8 @@ func TestViewPromptOverlayFitsMinimumWidth(t *testing.T) {
 		RetryCount: 1,
 		Response:   respChan,
 	}
-	m.auth.current = &req
+	m.auth.Show(t.Context(), req)
+	m.auth.Paste(strings.Repeat("x", 120))
 
 	output := m.View().Content
 	clean := stripANSI(output)
@@ -177,32 +176,34 @@ func TestPromptExpirySkipsCancelledQueueAndIsolatesRestart(t *testing.T) {
 	requests := make(session.Prompts, 3)
 	m := newTestModel(nil)
 	defer m.Close()
-	m.auth.inbox = requests
+	m.auth = prompt.New(requests)
 	for _, ctx := range []context.Context{old, old, t.Context()} {
 		requests <- session.AuthRequest{ID: 1, Type: session.AuthRequestPassword, Done: ctx.Done(), Response: make(chan session.AuthResponse, 1)}
 	}
-	first, expiry := m.Update(m.auth.listen(t.Context())())
+	firstMsg := m.auth.Listen(t.Context())().(prompt.RequestMsg)
+	first, expiry := m.Update(firstMsg)
 	m = updateModel(first.(Model), keyMsg("a"))
-	previous := m.auth.current
-	if m.auth.input != "a" || len(requests) != 2 {
+	previous := firstMsg.Request
+	if !strings.Contains(stripANSI(m.View().Content), "[*]") || len(requests) != 2 {
 		t.Fatal("prompt did not retain focus")
 	}
 	cancel()
 	expired := expiry()
 	cleared, next := m.Update(expired)
 	m = cleared.(Model)
-	if m.auth.current != nil || m.auth.input != "" {
+	if m.auth.Active() {
 		t.Fatal("expired prompt retained input")
 	}
-	m = updateModel(m, next())
-	active := m.auth.current
-	if active == nil || active.Expired() || len(requests) != 0 {
+	msg := next().(prompt.RequestMsg)
+	m = updateModel(m, msg)
+	active := msg.Request
+	if !m.auth.Active() || active.Expired() || len(requests) != 0 {
 		t.Fatal("restart did not get a fresh prompt")
 	}
 	m = updateModel(m, expired)
 	m = updateModel(m, tea.PasteMsg{Content: "ar"})
 	m = updateModel(m, keyEnter())
-	if len(previous.Response) != 0 || len(active.Response) != 1 || (<-active.Response).Password != "ar" || m.auth.input != "" {
+	if len(previous.Response) != 0 || len(active.Response) != 1 || (<-active.Response).Password != "ar" {
 		t.Fatal("prompt response or input leaked between runs")
 	}
 }
@@ -210,7 +211,7 @@ func TestPromptExpirySkipsCancelledQueueAndIsolatesRestart(t *testing.T) {
 func TestChallengeTextIsVisibleButSecretIsMasked(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
-	m = updateModel(m, authRequestMsg{session.AuthRequest{
+	m = updateModel(m, prompt.RequestMsg{Request: session.AuthRequest{
 		Type: session.AuthRequestPassword, Question: "\x1b[31mVerification\x1b[0m code:", Response: make(chan session.AuthResponse, 1),
 	}})
 	m = updateModel(m, tea.PasteMsg{Content: "private-value"})
@@ -219,7 +220,7 @@ func TestChallengeTextIsVisibleButSecretIsMasked(t *testing.T) {
 		t.Fatal("challenge was hidden or secret rendered in clear text")
 	}
 	m = updateModel(m, keyEsc())
-	if m.auth.current != nil || m.auth.input != "" {
+	if m.auth.Active() {
 		t.Fatal("Esc did not clear authentication state")
 	}
 }

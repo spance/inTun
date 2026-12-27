@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
 )
 
 // Keep both sides of the real transfer engine on disk without an SSH server.
@@ -37,11 +39,13 @@ func (r syncTestRemote) Open(name string) (io.ReadCloser, error) { return r.Root
 func (r syncTestRemote) CreateExclusive(name string) (sftp.UploadFile, error) {
 	return r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
+
 func (r syncTestRemote) MkdirAll(name string) error        { return r.Root.MkdirAll(name, 0700) }
 func (r syncTestRemote) PosixRename(old, new string) error { return r.Rename(old, new) }
 func (r syncTestRemote) HasExtension(name string) (string, bool) {
 	return "1", name == "posix-rename@openssh.com"
 }
+
 func (r syncTestRemote) ReadDirContext(ctx context.Context, name string) ([]os.FileInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -57,25 +61,25 @@ func (r syncTestRemote) ReadDirContext(ctx context.Context, name string) ([]os.F
 func syncTestModel(t *testing.T) Model {
 	t.Helper()
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.files.panels[local].dir = t.TempDir()
-	m.files.panels[remote].dir = "remote"
+	m.screen = components.ScreenSFTP
+	m.files.Panels[browser.Local].Dir = t.TempDir()
+	m.files.Panels[browser.Remote].Dir = "remote"
 	m.files.client = newSyncClient(t)
-	m.files.panels[local].cursor.index, m.files.panels[remote].cursor.index = 1, 1
+	m.files.Panels[browser.Local].Cursor.Index, m.files.Panels[browser.Remote].Cursor.Index = 1, 1
 	return m
 }
 
 func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	m := syncTestModel(t)
-	path := filepath.Join(m.files.panels[local].dir, "file")
+	path := filepath.Join(m.files.Panels[browser.Local].Dir, "file")
 	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "file"}}
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "file"}}
 	updated, cmd := m.Update(keyMsg("s"))
 	m = runCommandChain(t, updated.(Model), cmd)
-	if m.files.pending != nil || !m.statusConfirm || !strings.Contains(m.statusMsg, "upload complete") || len(m.files.panels[remote].files) != 1 {
-		t.Fatalf("new file should transfer directly and refresh: %q remote=%+v", m.statusMsg, m.files.panels[remote].files)
+	if m.files.pending != nil || !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") || len(m.files.Panels[browser.Remote].Entries) != 1 {
+		t.Fatalf("new file should transfer directly and refresh: %q remote=%+v", m.notice.Message, m.files.Panels[browser.Remote].Entries)
 	}
 	m = updateModel(m, keyEnter())
 	if err := os.WriteFile(path, []byte("changed"), 0600); err != nil {
@@ -86,7 +90,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	assertSyncPrompt(t, m, "LOCAL -> REMOTE  UPLOAD", "OVERWRITE FILE", "remote/file")
 	assertCompactOverwrite(t, m, "LOCAL -> REMOTE  UPLOAD")
 	m = updateModel(m, keyEsc())
-	if m.files.pending != nil || m.files.transfer.active || m.screen != ScreenSFTP {
+	if m.files.pending != nil || m.files.transfer.active || m.screen != components.ScreenSFTP {
 		t.Fatal("cancel should dismiss only the confirmation")
 	}
 	if got, err := m.files.client.Preview(t.Context(), "remote/file"); err != nil || got != "original" {
@@ -94,7 +98,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	}
 
 	m = updateModel(m, keyTab())
-	m.files.panels[remote].cursor.index = 1
+	m.files.Panels[browser.Remote].Cursor.Index = 1
 	updated, cmd = m.Update(keyMsg("s"))
 	m = runCommandChain(t, updated.(Model), cmd)
 	assertSyncPrompt(t, m, "REMOTE -> LOCAL  DOWNLOAD", "OVERWRITE FILE", "remote/file")
@@ -108,18 +112,18 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 		t.Fatal("approval did not dispatch the pending download")
 	}
 	m = runCommandChain(t, m, cmd)
-	if got, err := os.ReadFile(path); err != nil || string(got) != "original" || !m.statusConfirm || !strings.Contains(m.statusMsg, "download complete") {
-		t.Fatalf("download: %q err=%v result=%q", got, err, m.statusMsg)
+	if got, err := os.ReadFile(path); err != nil || string(got) != "original" || !m.notice.RequireAck || !strings.Contains(m.notice.Message, "download complete") {
+		t.Fatalf("download: %q err=%v result=%q", got, err, m.notice.Message)
 	}
 }
 
 func TestSFTPDirectoryPlanConfirmationAndStaleResults(t *testing.T) {
 	m := syncTestModel(t)
-	dir := filepath.Join(m.files.panels[local].dir, "dir")
+	dir := filepath.Join(m.files.Panels[browser.Local].Dir, "dir")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 	updated, cmd := m.Update(keyMsg("r"))
 	m = runCommandChain(t, updated.(Model), cmd)
 	assertSyncPrompt(t, m, "Confirm Directory Sync", "LOCAL -> REMOTE  UPLOAD", "remote/dir")
@@ -135,20 +139,20 @@ func TestSFTPDirectoryPlanConfirmationAndStaleResults(t *testing.T) {
 	}
 	updated, cmd = m.Update(keyEnter())
 	m = runCommandChain(t, updated.(Model), cmd)
-	if !m.statusConfirm || !strings.Contains(m.statusMsg, "upload complete") {
-		t.Fatal(m.statusMsg)
+	if !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") {
+		t.Fatal(m.notice.Message)
 	}
 	if files, err := m.files.client.ReadRemoteDir(t.Context(), "remote/dir"); err != nil || len(files) != 0 {
 		t.Fatalf("rescanned after confirmation: %v err=%v", files, err)
 	}
 	m = updateModel(m, keyEnter())
-	m.files.panels[local].cursor.index = 1
+	m.files.Panels[browser.Local].Cursor.Index = 1
 	updated, cmd = m.Update(keyMsg("r"))
 	stale := cmd()
 	updated, closeCmd := updated.Update(keyEsc())
 	m = runCommandChain(t, updated.(Model), closeCmd)
 	m = updateModel(m, stale)
-	if m.files.pending != nil || m.files.transfer.active || m.screen != ScreenMain {
+	if m.files.pending != nil || m.files.transfer.active || m.screen != components.ScreenMain {
 		t.Fatal("stale plan reopened the session")
 	}
 }
@@ -171,9 +175,9 @@ func assertCompactOverwrite(t *testing.T, m Model, direction string) {
 func assertSyncPrompt(t *testing.T, m Model, labels ...string) {
 	t.Helper()
 	if m.files.pending == nil || m.files.transfer.active {
-		t.Fatalf("expected a pending plan: %q", m.statusMsg)
+		t.Fatalf("expected a pending plan: %q", m.notice.Message)
 	}
-	dialog := stripANSI(m.renderStatusOverlay(120).content)
+	dialog := stripANSI(m.renderStatusOverlay(120).Content)
 	for _, label := range append(labels, "SOURCE:", "DESTINATION:", "[Esc] Cancel") {
 		if !strings.Contains(dialog, label) {
 			t.Errorf("missing %q in %q", label, dialog)
@@ -188,7 +192,7 @@ func TestSyncConfirmationShowsDestinationAndConflicts(t *testing.T) {
 		Preflight:   sftp.TransferReport{SkippedCount: 3},
 	}
 	spec := syncConfirmation(plan)
-	if spec.Severity != ModalDanger || spec.Actions[0].Label != "Overwrite" {
+	if spec.Severity != components.ModalDanger || spec.Actions[0].Label != "Overwrite" {
 		t.Fatal("missing overwrite warning")
 	}
 	if len(spec.Fields) != 2 || spec.Fields[0].Value != "REMOTE  /remote/project" || spec.Fields[1].Value != "LOCAL  /local/project" {

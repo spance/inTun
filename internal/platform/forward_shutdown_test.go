@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/testutil"
 )
 
 func shutdownTestTunnel(t *testing.T, kind session.TunnelType) (*SSHConnection, net.Listener) {
 	t.Helper()
-	root := t.TempDir()
-	t.Setenv("HOME", root)
-	t.Setenv("USERPROFILE", root)
+	root := testutil.Home(t)
 	server := startTestSSHServer(t, root)
 	server.ignoreCancelReply.Store(true)
 	spec := session.ForwardSpec{Type: kind, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"}

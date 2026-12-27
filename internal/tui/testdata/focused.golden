@@ -1,0 +1,12 @@
+01  inTun  test@edge.example.com:22  v1.0.0-test ──────────────────────────── SFTP
+02 ╭──────────────────────────────────────────────────────────────────────────────╮
+03 │  REMOTE                                                      2 items · 1-2/2 │
+04 │ / data                                                                       │
+05 │   Name                                  Mode              Size    Modified   │
+06 │   ../                                                                        │
+07 │ › archive.txt                           -rw-r--r--     4.00 KB 07-09 10:11   │
+08 │   current                               Lrwxrwxrwx        LINK               │
+09 │                                                                              │
+22 ╰──────────────────────────────────────────────────────────────────────────────╯
+23  REMOTE  selected  archive.txt                                DOWNLOAD -> LOCAL
+24  Enter Open  Tab Switch  ↑↓ Navigate  s Sync  r Sync Dir        ? Help  q Close

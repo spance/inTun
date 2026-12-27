@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"time"
+
+	"github.com/spance/intun/internal/tui/components"
 )
 
 type appState struct {
-	screen      Screen
+	screen      components.Screen
 	width       int
 	height      int
 	version     string
@@ -15,11 +17,35 @@ type appState struct {
 	modalOffset int
 }
 
+// Notice keeps display text separate from paths and other structured values.
+type Notice struct {
+	Message    string
+	Fields     []components.ModalField
+	RequireAck bool
+}
+
 type noticeState struct {
-	err           error
-	statusMsg     string
-	statusTicks   int
-	statusConfirm bool
+	err         error
+	notice      Notice
+	statusTicks int
+}
+
+func (n *noticeState) setStatusMsg(msg string) {
+	n.notice = Notice{Message: msg}
+	n.statusTicks = 3
+}
+
+func (n *noticeState) setStatusConfirm(msg string, fields ...components.ModalField) {
+	n.notice = Notice{Message: msg, Fields: fields, RequireAck: true}
+	n.statusTicks = 0
+}
+
+func (n *noticeState) appendStatusError(detail string) {
+	if n.notice.RequireAck {
+		n.notice.Message += "\n" + detail
+		return
+	}
+	n.setStatusConfirm(detail)
 }
 
 type runtimeState struct {

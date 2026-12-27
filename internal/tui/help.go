@@ -6,15 +6,18 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/theme"
+	"github.com/spance/intun/internal/tui/tunnels"
 )
 
 func (m *Model) helpItems() []key.Binding {
-	var frame tunnelFrame
-	if m.screen == ScreenMain {
-		frame = m.list.frame()
+	var frame tunnels.Frame
+	if m.screen == components.ScreenMain {
+		frame = m.list.Frame()
 	}
 	items := m.commands(frame)
-	if m.screen == ScreenSFTP && !m.files.operation.active && m.files.drawer.kind == 0 {
+	if m.screen == components.ScreenSFTP && !m.files.operation.active && m.files.Drawer.Kind == 0 {
 		items = append(items, fileKeys.Parent)
 		if !m.files.transfer.active {
 			items = append(items, fileKeys.Refresh)
@@ -22,7 +25,7 @@ func (m *Model) helpItems() []key.Binding {
 	}
 	for _, item := range items {
 		if item.Help().Key == "↑↓" {
-			items = append(items, binding("PgUp/Dn", "Page"), binding("Home/End", "First / last"))
+			items = append(items, components.Binding("PgUp/Dn", "Page"), components.Binding("Home/End", "First / last"))
 			break
 		}
 	}
@@ -34,31 +37,31 @@ func (m *Model) handleHelpKey(name string) {
 	case "?", "esc", "q", "enter":
 		m.showHelp = false
 	default:
-		m.modalOffset = scrollOffset(name, m.modalOffset, len(m.helpItems()), max(1, renderHeight(m.height)-6))
+		m.modalOffset = scrollOffset(name, m.modalOffset, len(m.helpItems()), max(1, components.RenderHeight(m.height)-6))
 	}
 }
 
 func scrollOffset(name string, offset, total, rows int) int {
-	cursor := selection{index: offset}
-	cursor.navigate(name, max(1, total-rows+1), rows)
-	return cursor.index
+	cursor := components.Selection{Index: offset}
+	cursor.Navigate(name, max(1, total-rows+1), rows)
+	return cursor.Index
 }
 
-func (m *Model) helpView(width int) ModalView {
+func (m *Model) helpView(width int) components.ModalView {
 	items := m.helpItems()
-	rows := min(len(items), max(1, renderHeight(m.height)-6))
+	rows := min(len(items), max(1, components.RenderHeight(m.height)-6))
 	start := min(m.modalOffset, len(items)-rows)
 	end := start + rows
 	heading := "Keys  " + m.screenName()
 	if rows < len(items) {
 		heading = fmt.Sprintf("Keys  %d-%d/%d", start+1, end, len(items))
 	}
-	lines := []string{selectedStyle.Render(heading)}
+	lines := []string{components.ModalTitleStyle(components.ModalInfo).Render(heading)}
 	for _, item := range items[start:end] {
 		h := item.Help()
-		label := lipgloss.PlaceHorizontal(10, lipgloss.Left, accentStyle.Bold(true).Render(h.Key))
-		lines = append(lines, label+shortcutStyle.Render(h.Desc))
+		label := lipgloss.PlaceHorizontal(10, lipgloss.Left, theme.AccentStyle.Bold(true).Render(h.Key))
+		lines = append(lines, label+theme.ShortcutStyle.Render(h.Desc))
 	}
-	lines = append(lines, mutedStyle.Render("Esc  Close"))
-	return renderModal(width, strings.Join(lines, "\n"), min(width-4, 48))
+	lines = append(lines, theme.MutedStyle.Render("Esc  Close"))
+	return components.RenderModal(width, strings.Join(lines, "\n"), min(width-4, 48))
 }

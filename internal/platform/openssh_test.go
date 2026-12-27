@@ -13,19 +13,17 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/testutil"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestOpenSSH(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Fatal("run the OpenSSH test as an unprivileged user")
 	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("SSH_AUTH_SOCK", "")
+	home := testutil.Home(t)
 	hostKey := generateTestKey(t, home, "host")
 	identity := generateTestKey(t, home, "identity")
 	pub, err := os.ReadFile(hostKey + ".pub")
@@ -109,7 +107,9 @@ func connectOpenSSH(t *testing.T, spec session.ForwardSpec, hostKey, fingerprint
 	}
 	defer socket.Close()
 	cmd := exec.CommandContext(t.Context(), "sshd", "-i", "-e", "-f", os.DevNull, "-h", hostKey,
-		"-o", "LogLevel=ERROR",
+		// The one-shot server reads only our key inside t.TempDir. StrictModes
+		// would reject its world-writable /tmp ancestor on Linux.
+		"-o", "LogLevel=ERROR", "-o", "StrictModes=no",
 		"-o", "AuthorizedKeysFile="+identity+".pub", "-o", "AllowUsers="+account.Username,
 		"-o", "AuthenticationMethods=publickey", "-o", "PermitUserRC=no",
 		"-o", "PermitOpen=127.0.0.1:*", "-o", "PermitListen=127.0.0.1:*",

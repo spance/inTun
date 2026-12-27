@@ -8,6 +8,8 @@ func installLocalFile(source, target string) error {
 	return RenameLocalNoReplace(source, target)
 }
 
+// RenameLocalNoReplace moves a local entry without granting permission to replace
+// another.
 func RenameLocalNoReplace(source, target string) error {
 	return moveLocalFile(source, target, windows.MOVEFILE_WRITE_THROUGH)
 }

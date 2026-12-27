@@ -6,6 +6,7 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
+// SSHConfig copies transport settings, including all identities on each jump.
 func (h Host) SSHConfig() session.SSHConfig {
 	cfg := session.SSHConfig{
 		Host: h.Hostname, Port: h.Port, User: h.User,

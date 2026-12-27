@@ -7,6 +7,8 @@ import (
 	"sync"
 )
 
+// FrameTransport permits a single reader and concurrent writers. Close must unblock
+// pending reads and writes during cancellation.
 type FrameTransport interface {
 	ReadFrame() (Frame, error)
 	WriteFrame(Frame) error
@@ -17,6 +19,7 @@ func isClosedError(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed)
 }
 
+// StreamTransport adapts separate input and output streams to the relay protocol.
 type StreamTransport struct {
 	reader    io.Reader
 	writer    *Writer
@@ -25,6 +28,7 @@ type StreamTransport struct {
 	closeErr  error
 }
 
+// NewStreamTransport takes ownership of only the explicitly supplied closers.
 func NewStreamTransport(reader io.Reader, writer io.Writer, closers ...io.Closer) *StreamTransport {
 	return &StreamTransport{
 		reader:  reader,
@@ -33,14 +37,17 @@ func NewStreamTransport(reader io.Reader, writer io.Writer, closers ...io.Closer
 	}
 }
 
+// ReadFrame reads one complete header and bounds the payload before allocation.
 func (t *StreamTransport) ReadFrame() (Frame, error) {
 	return ReadFrame(t.reader)
 }
 
+// WriteFrame serializes one frame; concurrent senders must share a Writer.
 func (t *StreamTransport) WriteFrame(frame Frame) error {
 	return t.writer.Write(frame)
 }
 
+// Close releases owned resources once.
 func (t *StreamTransport) Close() error {
 	t.closeOnce.Do(func() {
 		for _, closer := range t.closers {

@@ -7,20 +7,22 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
 )
 
 type sftpNavigateResultMsg struct {
 	operationID int
-	focus       fileSide
+	focus       browser.Side
 	path        string
 	files       []sftp.FileEntry
 	err         error
 }
 
 func (p filePage) enterDir() tea.Cmd {
-	panel := p.activePanel()
-	if panel.cursor.index == 0 {
-		return p.navigate(p.focus, p.focus.parent(panel.dir))
+	panel := p.ActivePanel()
+	if panel.Cursor.Index == 0 {
+		return p.navigate(p.Focus, p.Focus.Parent(panel.Dir))
 	}
 	entry, ok := p.selectedEntry()
 	if !ok {
@@ -30,10 +32,10 @@ func (p filePage) enterDir() tea.Cmd {
 		p.setStatusMsg("Use [v] to preview, [s] to sync")
 		return nil
 	}
-	return p.navigate(p.focus, p.focus.child(panel.dir, entry.Name))
+	return p.navigate(p.Focus, p.Focus.Child(panel.Dir, entry.Name))
 }
 
-func (m filePage) navigate(focus fileSide, path string) tea.Cmd {
+func (m filePage) navigate(focus browser.Side, path string) tea.Cmd {
 	operationID, ctx := m.begin("Opening directory")
 	client := m.client
 	return func() tea.Msg {
@@ -42,7 +44,7 @@ func (m filePage) navigate(focus fileSide, path string) tea.Cmd {
 			result.err = err
 			return result
 		}
-		if focus == local {
+		if focus == browser.Local {
 			result.files, result.err = sftp.ReadLocalDir(path)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
@@ -58,21 +60,21 @@ func (m filePage) navigated(msg sftpNavigateResultMsg) {
 		return
 	}
 	if msg.err != nil {
-		detail := "Cannot open directory: " + safeInline(msg.err.Error())
+		detail := "Cannot open directory: " + components.SafeInline(msg.err.Error())
 		if errors.Is(msg.err, context.Canceled) {
 			detail = "Operation cancelled"
 		}
-		if m.statusConfirm {
-			m.setStatusConfirm(m.statusMsg + "\n" + detail)
+		if m.notice.RequireAck {
+			m.appendStatusError(detail)
 		} else {
 			m.setStatusMsg(detail)
 		}
 		return
 	}
-	previous := m.panels[msg.focus].dir
-	panel := filePanel{dir: msg.path, files: msg.files}
-	if msg.path == msg.focus.parent(previous) && msg.path != previous {
-		panel.selectName(msg.focus.base(previous))
+	previous := m.Panels[msg.focus].Dir
+	panel := browser.Panel{Dir: msg.path, Entries: msg.files}
+	if msg.path == msg.focus.Parent(previous) && msg.path != previous {
+		panel.SelectName(msg.focus.Base(previous))
 	}
-	m.panels[msg.focus] = panel
+	m.Panels[msg.focus] = panel
 }

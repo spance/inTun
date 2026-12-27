@@ -24,7 +24,7 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 		{name: "Remote UDP", forward: session.ForwardSpec{Type: session.Remote, Protocol: session.UDP, LocalAddr: "127.0.0.1:53", RemoteAddr: "0.0.0.0:5353"}, confirm: true},
 		{name: "Dynamic TCP", forward: session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:1080"}, localInput: "1080", manualHost: true},
 	}
-	for _, test := range tests {
+	for index, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var hosts []config.Host
 			if !test.manualHost {
@@ -46,10 +46,7 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 			t.Cleanup(history.Close)
 			initial := testModelWith(hosts, tunnel.Dependencies{History: history})
 			initial = selectHost(initial)
-			for _, item := range tunnelTypeItems() {
-				if item.t == test.forward.Type && item.p == test.forward.Protocol {
-					break
-				}
+			for range index {
 				initial = updateModel(initial, keyDown())
 			}
 			initial = updateModel(initial, keyEnter())
@@ -70,21 +67,21 @@ func TestTunnelFormRestoresHistory(t *testing.T) {
 			restarted := testModelWith(hosts, tunnel.Dependencies{History: reopened})
 			restarted = selectHost(restarted)
 			restarted = updateModel(restarted, keyEnter())
-			if restarted.create.form.spec.Type != test.forward.Type || restarted.create.form.spec.Protocol != test.forward.Protocol {
-				t.Fatalf("selected %s %s, want %s", restarted.create.form.spec.Type, restarted.create.form.spec.Protocol, test.name)
+			if restarted.create.Forward().Type != test.forward.Type || restarted.create.Forward().Protocol != test.forward.Protocol {
+				t.Fatalf("selected %s %s, want %s", restarted.create.Forward().Type, restarted.create.Forward().Protocol, test.name)
 			}
-			if restarted.create.form.input != localInput || !strings.Contains(stripANSI(restarted.View().Content), localInput) {
-				t.Fatalf("first field = %q, want visible prefill %q", restarted.create.form.input, localInput)
+			if restarted.create.Input() != localInput || !strings.Contains(stripANSI(restarted.View().Content), localInput) {
+				t.Fatalf("first field = %q, want visible prefill %q", restarted.create.Input(), localInput)
 			}
 			restarted = updateModel(restarted, keyEnter())
 			if test.forward.RemoteAddr != "" {
-				if restarted.create.form.input != test.forward.RemoteAddr {
-					t.Fatalf("second field = %q, want %q", restarted.create.form.input, test.forward.RemoteAddr)
+				if restarted.create.Input() != test.forward.RemoteAddr {
+					t.Fatalf("second field = %q, want %q", restarted.create.Input(), test.forward.RemoteAddr)
 				}
 				restarted = updateModel(restarted, keyEnter())
 			}
 			if test.confirm {
-				if restarted.create.form.pending == nil || len(restarted.manager.List()) != 0 {
+				if !restarted.create.Confirming() || len(restarted.manager.List()) != 0 {
 					t.Fatal("restored non-loopback Remote UDP bind must still require confirmation")
 				}
 				restarted = updateModel(restarted, keyEnter())
@@ -106,25 +103,25 @@ func TestTunnelFormEditsAndIsolatesDefaults(t *testing.T) {
 	t.Cleanup(history.Close)
 	m := testModelWith(hosts, tunnel.Dependencies{History: history})
 	cfg := &session.SSHConfig{Host: hosts[0].Hostname, User: hosts[0].User, Port: hosts[0].Port}
-	if _, err := m.manager.Create("first", cfg, session.Local, "8080", "80"); err != nil {
+	if _, err := m.manager.Create(tunnel.CreateRequest{Name: "first", Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "80"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.manager.CreateWithProtocol("first", cfg, session.Local, session.UDP, "5353", "53"); err != nil {
+	if _, err := m.manager.Create(tunnel.CreateRequest{Name: "first", Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, Protocol: session.UDP, LocalAddr: "5353", RemoteAddr: "53"}}); err != nil {
 		t.Fatal(err)
 	}
 	m = updateModel(m, keyMsg("c"))
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyUp())
 	m = updateModel(m, keyEnter())
-	if m.create.form.spec.Protocol != session.TCP || m.create.form.input != "127.0.0.1:8080" {
-		t.Fatalf("switching type should restore its own default, got %s %q", m.create.form.spec.Protocol, m.create.form.input)
+	if m.create.Forward().Protocol != session.TCP || m.create.Input() != "127.0.0.1:8080" {
+		t.Fatalf("switching type should restore its own default, got %s %q", m.create.Forward().Protocol, m.create.Input())
 	}
 	clear := tea.KeyPressMsg(tea.Key{Code: 'u', Mod: tea.ModCtrl})
 	m = updateModel(m, clear)
 	m = updateModel(m, tea.PasteMsg{Content: "192.0.2.1:9090"})
 	m = updateModel(m, keyEnter())
-	if m.create.form.input != "127.0.0.1:80" {
-		t.Fatalf("second field = %q, want its TCP default", m.create.form.input)
+	if m.create.Input() != "127.0.0.1:80" {
+		t.Fatalf("second field = %q, want its TCP default", m.create.Input())
 	}
 	m = updateModel(m, clear)
 	m = updateModel(m, keyMsg("q"))
@@ -139,7 +136,7 @@ func TestTunnelFormEditsAndIsolatesDefaults(t *testing.T) {
 	m = updateModel(m, keyDown())
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyEnter())
-	if m.create.form.input != "" || m.create.form.spec.LocalAddr != "" || m.create.form.spec.RemoteAddr != "" {
-		t.Fatalf("address fields should be empty for another SSH profile, got %q %q %q", m.create.form.input, m.create.form.spec.LocalAddr, m.create.form.spec.RemoteAddr)
+	if m.create.Input() != "" || m.create.Forward().LocalAddr != "" || m.create.Forward().RemoteAddr != "" {
+		t.Fatalf("address fields should be empty for another SSH profile, got %q %q %q", m.create.Input(), m.create.Forward().LocalAddr, m.create.Forward().RemoteAddr)
 	}
 }

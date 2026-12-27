@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// AuthRequestType selects the UI challenge; only host keys use a yes/no response.
 type AuthRequestType int
 
 const (
@@ -15,6 +16,7 @@ const (
 	AuthRequestPassphrase
 )
 
+// AuthRequest binds a challenge to its own lifetime and one buffered response.
 type AuthRequest struct {
 	ID          int
 	Type        AuthRequestType
@@ -26,6 +28,7 @@ type AuthRequest struct {
 	Response    chan AuthResponse
 }
 
+// Expired reports whether the caller has stopped waiting.
 func (r AuthRequest) Expired() bool {
 	select {
 	case <-r.Done:
@@ -35,11 +38,13 @@ func (r AuthRequest) Expired() bool {
 	}
 }
 
+// AuthResponse carries the decision and, for secret prompts, the unlogged answer.
 type AuthResponse struct {
 	Accept   bool
 	Password string
 }
 
+// AuthContext scopes prompts to a tunnel run and a per-question timeout.
 type AuthContext struct {
 	Prompt   Prompter
 	Cancel   context.Context
@@ -47,6 +52,7 @@ type AuthContext struct {
 	Timeout  time.Duration
 }
 
+// Context falls back to a non-cancelable context when no parent was provided.
 func (c *AuthContext) Context() context.Context {
 	if c != nil && c.Cancel != nil {
 		return c.Cancel
@@ -64,11 +70,13 @@ func (c *AuthContext) WithContext(ctx context.Context) *AuthContext {
 	return &child
 }
 
+// Prompter must respect cancellation even while another question owns the UI.
 type Prompter func(context.Context, AuthRequest) (AuthResponse, error)
 
 // Prompts serializes interaction at the terminal. The caller owns the request lifetime.
 type Prompts chan AuthRequest
 
+// Ask queues a challenge and waits for its own answer or cancellation.
 func (q Prompts) Ask(ctx context.Context, request AuthRequest) (AuthResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return AuthResponse{}, err
@@ -88,6 +96,7 @@ func (q Prompts) Ask(ctx context.Context, request AuthRequest) (AuthResponse, er
 	}
 }
 
+// Request applies a fresh deadline, including queue wait time, to one challenge.
 func (a *AuthContext) Request(request AuthRequest) (AuthResponse, error) {
 	if a == nil || a.Prompt == nil {
 		return AuthResponse{}, errors.New("authentication prompt unavailable")

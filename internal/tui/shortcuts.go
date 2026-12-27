@@ -3,23 +3,26 @@ package tui
 import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
-	"github.com/spance/intun/internal/tunnel"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/theme"
+	"github.com/spance/intun/internal/tui/tunnels"
 )
 
-func (m *Model) commands(frame tunnelFrame) []key.Binding {
+func (m *Model) commands(frame tunnels.Frame) []key.Binding {
 	switch m.screen {
-	case ScreenMain:
-		return frame.shortcuts()
-	case ScreenSFTP:
+	case components.ScreenMain:
+		return frame.Shortcuts()
+	case components.ScreenSFTP:
 		return m.files.shortcuts()
 	default:
-		return m.create.shortcuts(m.screen)
+		return m.create.Shortcuts(m.screen)
 	}
 }
 
 // Keep exit and help on screen. Bubbles fits complete bindings into the rest.
-func (m *Model) renderShortcuts(frame tunnelFrame) string {
-	width := renderWidth(m.width)
+func (m *Model) renderShortcuts(frame tunnels.Frame) string {
+	width := components.RenderWidth(m.width)
 	items := m.commands(frame)
 	if len(items) == 0 {
 		return ""
@@ -35,71 +38,27 @@ func (m *Model) renderShortcuts(frame tunnelFrame) string {
 	if !m.editing() {
 		hint := bar.Styles.ShortKey.Render("?")
 		if width >= 52 {
-			hint += shortcutStyle.Render(" Help")
+			hint += theme.ShortcutStyle.Render(" Help")
 		}
 		right = hint + "  " + right
 	}
 	budget := width - 2 - lipgloss.Width(right)
 	bar.SetWidth(max(1, budget-1))
 	left := bar.ShortHelpView(items[:len(items)-1])
-	return commandBarStyle.Width(width).Render(fitLine(left, budget) + right)
-}
-
-func (w *tunnelWizard) shortcuts(screen Screen) []key.Binding {
-	back := binding("Esc", "Back", "esc")
-	navigate := navigateKeys
-	choose := binding("Enter", "Select", "enter")
-	switch screen {
-	case ScreenSelectHost:
-		if w.picker.filtering {
-			return []key.Binding{choose, navigate, binding("Esc", "Clear", "esc")}
-		}
-		return []key.Binding{choose, navigate, binding("/", "Filter"), binding("m", "Manual"), back}
-	case ScreenInputHost:
-		return []key.Binding{binding("Enter", "Continue", "enter"), back}
-	case ScreenSelectType:
-		return []key.Binding{choose, navigate, back}
-	case ScreenInputPort:
-		return []key.Binding{binding("Enter", "Confirm", "enter"), binding("Ctrl+U", "Clear", "ctrl+u"), back}
-	default:
-		return nil
-	}
+	return theme.CommandBarStyle.Width(width).Render(components.FitLine(left, budget) + right)
 }
 
 func (b *fileBrowser) shortcuts() []key.Binding {
 	switch {
-	case b.drawer.kind == renameDrawer:
-		return []key.Binding{fileKeys.Confirm, binding("Ctrl+U", "Clear", "ctrl+u"), fileKeys.Cancel}
-	case b.drawer.kind == previewDrawer:
-		return []key.Binding{binding("↑↓", "Scroll", "up", "down"), fileKeys.ClosePreview}
+	case b.Drawer.Kind == browser.Rename:
+		return []key.Binding{fileKeys.Confirm, components.Binding("Ctrl+U", "Clear", "ctrl+u"), fileKeys.Cancel}
+	case b.Drawer.Kind == browser.Preview:
+		return []key.Binding{components.Binding("↑↓", "Scroll", "up", "down"), fileKeys.ClosePreview}
 	case b.operation.active:
 		return []key.Binding{fileKeys.Close}
 	case b.transfer.active:
-		return []key.Binding{fileKeys.Switch, fileKeys.Navigate, binding("●", "Transferring"), fileKeys.Close}
+		return []key.Binding{fileKeys.Switch, fileKeys.Navigate, components.Binding("●", "Transferring"), fileKeys.Close}
 	default:
 		return []key.Binding{fileKeys.Open, fileKeys.Switch, fileKeys.Navigate, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Rename, fileKeys.Preview, fileKeys.Close}
 	}
-}
-
-func (f tunnelFrame) shortcuts() []key.Binding {
-	items := []key.Binding{binding("c", "Create")}
-	if current, ok := f.current(); ok {
-		items = append(items, navigateKeys)
-		switch current.Status {
-		case tunnel.StatusRunning:
-			items = append(items, binding("f", "SFTP"), binding("s", "Stop"), binding("r", "Reconnect"))
-		case tunnel.StatusStopped:
-			items = append(items, binding("s", "Start"))
-		case tunnel.StatusError:
-			items = append(items, binding("r", "Reconnect"))
-		case tunnel.StatusConnecting:
-			items = append(items, binding("●", "Connecting"), binding("s", "Stop"))
-		}
-		layout := "Compact"
-		if f.compact {
-			layout = "Details"
-		}
-		items = append(items, binding("Tab", layout, "tab"), binding("d", "Delete"))
-	}
-	return append(items, binding("q", "Quit", "e", "q", "ctrl+c"))
 }

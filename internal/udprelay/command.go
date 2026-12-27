@@ -9,52 +9,45 @@ import (
 	"net"
 )
 
+// RunCommand dispatches the hidden SSH relay command; stdout is reserved for frames.
 func RunCommand(ctx context.Context, args []string, input io.Reader, output, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "udp" {
-		return fmt.Errorf("usage: intun relay udp <target|listen> --address-token <token>")
-	}
-	if len(args) < 2 || (args[1] != "target" && args[1] != "listen") {
+	if len(args) < 2 || args[0] != "udp" || (args[1] != "target" && args[1] != "listen") {
 		return fmt.Errorf("usage: intun relay udp <target|listen> --address-token <token>")
 	}
 	mode := args[1]
-	modeArgs := args[2:]
-	if mode == "listen" {
-		return runListenCommand(ctx, modeArgs, input, output, stderr)
-	}
-	return runTargetCommand(ctx, modeArgs, input, output, stderr)
-}
-
-func runTargetCommand(ctx context.Context, args []string, input io.Reader, output, stderr io.Writer) error {
-	flags := flag.NewFlagSet("relay udp target", flag.ContinueOnError)
+	flags := flag.NewFlagSet("relay udp "+mode, flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	addressToken := flags.String("address-token", "", "encoded UDP target")
-	if err := flags.Parse(args); err != nil {
+	token := flags.String("address-token", "", "encoded UDP address")
+	if err := flags.Parse(args[2:]); err != nil {
 		return err
 	}
-	target, err := decodeAddressToken(*addressToken)
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected UDP relay arguments")
+	}
+	address, err := decodeAddressToken(*token)
 	if err != nil {
 		return err
 	}
-	return ServeTargetStream(ctx, input, output, target, RelayOptions{})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if mode == "target" {
+		return ServeTargetStream(ctx, input, output, address, RelayOptions{})
+	}
+	return serveListener(ctx, input, output, address)
 }
 
-func runListenCommand(ctx context.Context, args []string, input io.Reader, output, stderr io.Writer) error {
-	flags := flag.NewFlagSet("relay udp listen", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	addressToken := flags.String("address-token", "", "encoded UDP listen address")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	listenAddr, err := decodeAddressToken(*addressToken)
-	if err != nil {
-		return err
-	}
+func serveListener(ctx context.Context, input io.Reader, output io.Writer, listenAddr string) error {
 	resolved, err := net.ResolveUDPAddr("udp", listenAddr)
 	if err != nil {
 		return fmt.Errorf("resolve UDP listen address: %w", err)
 	}
 	listener, err := net.ListenUDP("udp", resolved)
 	if err != nil {
+		// A session-level error before Ready distinguishes a failed bind
+		// from an absent or incompatible relay. Preserve the local cause
+		// for stderr even if the SSH channel has already closed.
+		_ = WriteFrame(output, Frame{Type: FrameError, Payload: []byte(err.Error())})
 		return fmt.Errorf("listen UDP: %w", err)
 	}
 	transport := NewStreamTransport(input, output, streamClosers(input, output)...)

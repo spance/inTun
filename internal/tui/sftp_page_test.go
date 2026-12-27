@@ -12,57 +12,36 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
 )
 
-func TestSFTPContextAndPreviewHeightFallbacks(t *testing.T) {
+func TestSFTPContextFallback(t *testing.T) {
 	m := Model{}
 	if m.filePage().ctx == nil {
 		t.Fatal("sftpContext should return a background context when cancelCtx is nil")
 	}
-	m.height = 8
-	if got := m.filePage().previewHeight(); got != 4 {
-		t.Fatalf("small preview height = %d, want 4", got)
-	}
-	m.height = 80
-	if got := m.filePage().previewHeight(); got != 8 {
-		t.Fatalf("large preview height = %d, want 8", got)
-	}
+
 }
 
 func TestSFTPScrollStateTracksCursor(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.height = 18
 	for i := 0; i < 30; i++ {
-		m.files.panels[local].files = append(m.files.panels[local].files, sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i)})
+		m.files.Panels[browser.Local].Entries = append(m.files.Panels[browser.Local].Entries, sftp.FileEntry{Name: fmt.Sprintf("file-%02d.txt", i)})
 	}
 
 	for i := 0; i < 15; i++ {
 		m = updateModel(m, keyDown())
 	}
 
-	visible := m.filePage().layout().listRows
-	if m.files.panels[local].cursor.offset == 0 {
+	visible := m.filePage().frame().Layout().ListRows
+	if m.files.Panels[browser.Local].Cursor.Offset == 0 {
 		t.Fatal("scroll should advance when cursor moves below the visible list")
 	}
-	if m.files.panels[local].cursor.index < m.files.panels[local].cursor.offset || m.files.panels[local].cursor.index >= m.files.panels[local].cursor.offset+visible {
-		t.Fatalf("cursor %d should be visible in scroll window [%d,%d)", m.files.panels[local].cursor.index, m.files.panels[local].cursor.offset, m.files.panels[local].cursor.offset+visible)
-	}
-}
-
-func TestSFTPPanelHeightMatchesVisibleRows(t *testing.T) {
-	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.height = 24
-
-	for _, transferring := range []bool{false, true} {
-		m.files.transfer.active = transferring
-		p := m.filePage()
-		rows := p.layout().listRows
-		view := p.renderPanel(local, 52, rows+sftpPanelRowsAroundList)
-		if got := strings.Count(view, "\n") + 1 - sftpPanelRowsAroundList; got != rows {
-			t.Fatalf("panel list rows = %d, want %d (transfer=%v)", got, rows, transferring)
-		}
+	if m.files.Panels[browser.Local].Cursor.Index < m.files.Panels[browser.Local].Cursor.Offset || m.files.Panels[browser.Local].Cursor.Index >= m.files.Panels[browser.Local].Cursor.Offset+visible {
+		t.Fatalf("cursor %d should be visible in scroll window [%d,%d)", m.files.Panels[browser.Local].Cursor.Index, m.files.Panels[browser.Local].Cursor.Offset, m.files.Panels[browser.Local].Cursor.Offset+visible)
 	}
 }
 
@@ -72,13 +51,13 @@ func TestLeavingMainCancelsOpeningAndClosesLateClient(t *testing.T) {
 	id, ctx := m.filePage().begin("Opening SFTP")
 	m.setStatusMsg("Opening SFTP...")
 	m = updateModel(m, keyMsg("c"))
-	if ctx.Err() != context.Canceled || m.screen != ScreenSelectHost || m.statusMsg != "" {
+	if ctx.Err() != context.Canceled || m.screen != components.ScreenSelectHost || m.notice.Message != "" {
 		t.Fatal("leaving main kept the old opening operation")
 	}
 	old := newSyncClient(t)
 	updated, cmd := m.Update(sftpOpenResultMsg{operationID: id, Workspace: sftp.Workspace{Client: old}})
 	m = updated.(Model)
-	if cmd == nil || m.screen != ScreenSelectHost || m.files.client != nil {
+	if cmd == nil || m.screen != components.ScreenSelectHost || m.files.client != nil {
 		t.Fatal("late client took over the active page")
 	}
 	cmd()
@@ -92,7 +71,7 @@ func TestSFTPOpenDismissRetryAndFailure(t *testing.T) {
 	defer m.Close()
 	updated, open := m.Update(keyMsg("f"))
 	m = updated.(Model)
-	if open == nil || !m.files.operation.active || m.screen != ScreenMain {
+	if open == nil || !m.files.operation.active || m.screen != components.ScreenMain {
 		t.Fatal("should remain on the list while SFTP is opening")
 	}
 	id := m.files.operation.id
@@ -113,7 +92,7 @@ func TestSFTPOpenDismissRetryAndFailure(t *testing.T) {
 	}
 	// The ordinary mock connection intentionally lacks an SFTP provider.
 	m = runCommandChain(t, m, retry)
-	if m.files.operation.active || m.screen != ScreenMain || m.err == nil || !strings.Contains(m.err.Error(), "does not support SFTP") {
+	if m.files.operation.active || m.screen != components.ScreenMain || m.err == nil || !strings.Contains(m.err.Error(), "does not support SFTP") {
 		t.Fatalf("failed to surface the current request error: %v", m.err)
 	}
 }
@@ -121,7 +100,7 @@ func TestSFTPOpenDismissRetryAndFailure(t *testing.T) {
 func TestSFTPOpenWorkspaceAndReturnToParent(t *testing.T) {
 	m := newTestModelWithTunnel()
 	defer m.Close()
-	current, ok := m.list.frame().current()
+	current, ok := m.list.Frame().Current()
 	if !ok {
 		t.Fatal("missing tunnel")
 	}
@@ -136,32 +115,32 @@ func TestSFTPOpenWorkspaceAndReturnToParent(t *testing.T) {
 		return fs, nil
 	})
 	m = runCommandChain(t, m, open)
-	if m.screen != ScreenSFTP || m.files.client == nil || m.files.hostLabel != "user@example.com:22" || m.files.focus != local {
+	if m.screen != components.ScreenSFTP || m.files.client == nil || m.files.hostLabel != "user@example.com:22" || m.files.Focus != browser.Local {
 		t.Fatalf("failed to open workspace: %v", m.err)
 	}
-	localDir := m.files.panels[local].dir
+	localDir := m.files.Panels[browser.Local].Dir
 	m = updateModel(m, keyTab())
 	m = updateModel(m, keyDown())
 	for wantCursor, want := range []string{"remote/sub", "remote"} {
 		updated, cmd := m.Update(keyEnter())
 		m = runCommandChain(t, updated.(Model), cmd)
-		if m.files.panels[remote].dir != want || m.files.panels[local].dir != localDir || m.files.panels[remote].cursor.index != wantCursor {
+		if m.files.Panels[browser.Remote].Dir != want || m.files.Panels[browser.Local].Dir != localDir || m.files.Panels[browser.Remote].Cursor.Index != wantCursor {
 			t.Fatalf("navigation to %q changed the wrong panel or cursor", want)
 		}
 	}
-	if selected, ok := m.files.panels[remote].selected(); !ok || selected.Name != "sub" {
+	if selected, ok := m.files.Panels[browser.Remote].Selected(); !ok || selected.Name != "sub" {
 		t.Fatal("returning to the parent should select the directory just left")
 	}
 	m = updateModel(m, keyTab())
-	m.files.panels[local].dir = filepath.Join(localDir, "child")
+	m.files.Panels[browser.Local].Dir = filepath.Join(localDir, "child")
 	updated, cmd := m.Update(keyEnter())
 	m = runCommandChain(t, updated.(Model), cmd)
-	if m.files.panels[local].dir != localDir {
+	if m.files.Panels[browser.Local].Dir != localDir {
 		t.Fatal("local parent navigation did not use the platform path")
 	}
 	updated, cmd = m.Update(keyEsc())
 	m = runCommandChain(t, updated.(Model), cmd)
-	if m.screen != ScreenMain || m.files.client != nil || m.files.panels[local].files != nil {
+	if m.screen != components.ScreenMain || m.files.client != nil || m.files.Panels[browser.Local].Entries != nil {
 		t.Fatal("exiting did not release the workspace")
 	}
 }
@@ -172,7 +151,7 @@ func TestLoadingSpinnerStopsWhenDrawerIsHidden(t *testing.T) {
 	if cmd := m.filePage().tick(m.filePageVisible()); cmd != nil {
 		t.Fatal("idle spinner scheduled")
 	}
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.files.operation.active = true
 	start := m.filePage().tick(m.filePageVisible())
 	if start == nil || m.filePage().tick(m.filePageVisible()) != nil {
@@ -206,7 +185,7 @@ func TestFilePageRefreshWaitsForNavigation(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		m := syncTestModel(t)
 		page := m.filePage()
-		next := filepath.Join(page.panels[local].dir, "sub")
+		next := filepath.Join(page.Panels[browser.Local].Dir, "sub")
 		if !fail {
 			if err := os.Mkdir(next, 0700); err != nil {
 				t.Fatal(err)
@@ -216,7 +195,7 @@ func TestFilePageRefreshWaitsForNavigation(t *testing.T) {
 			}
 		}
 		id, _ := page.transfer.start(t.Context())
-		navigate := page.navigate(local, next)
+		navigate := page.navigate(browser.Local, next)
 		op := page.operation.id
 		completed := sftpTransferResult{id: id, request: sftp.SyncRequest{Direction: sftp.SyncUpload}}
 		if cmd := page.update(completed); cmd != nil || !page.needsRefresh || page.operation.id != op {
@@ -227,18 +206,18 @@ func TestFilePageRefreshWaitsForNavigation(t *testing.T) {
 			t.Fatal("expected a single deferred refresh")
 		}
 		page.update(refresh())
-		if !m.statusConfirm || !strings.Contains(m.statusMsg, "upload complete") {
-			t.Fatalf("lost transfer notice: %q", m.statusMsg)
+		if !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") {
+			t.Fatalf("lost transfer notice: %q", m.notice.Message)
 		}
 		if fail {
-			if !strings.Contains(m.statusMsg, "Cannot open directory") {
-				t.Fatalf("lost navigation failure: %q", m.statusMsg)
+			if !strings.Contains(m.notice.Message, "Cannot open directory") {
+				t.Fatalf("lost navigation failure: %q", m.notice.Message)
 			}
-		} else if panel := page.panels[local]; panel.dir != next || len(panel.files) != 1 || panel.files[0].Name != "inside" {
+		} else if panel := page.Panels[browser.Local]; panel.Dir != next || len(panel.Entries) != 1 || panel.Entries[0].Name != "inside" {
 			t.Fatalf("refreshed stale directory: %+v", panel)
 		}
 		completed.err = errors.New("duplicate")
-		if cmd := page.update(completed); cmd != nil || strings.Contains(m.statusMsg, "duplicate") {
+		if cmd := page.update(completed); cmd != nil || strings.Contains(m.notice.Message, "duplicate") {
 			t.Fatal("replayed completion")
 		}
 		if err := m.Close(); err != nil {
@@ -250,13 +229,13 @@ func TestFilePageRefreshWaitsForNavigation(t *testing.T) {
 func TestFilePageRejectsInvalidChildBeforeAnyOperation(t *testing.T) {
 	m := syncTestModel(t)
 	defer m.Close()
-	panel := &m.files.panels[remote]
-	panel.files = []sftp.FileEntry{{Name: "../escape"}}
-	m.files.focus = remote
+	panel := &m.files.Panels[browser.Remote]
+	panel.Entries = []sftp.FileEntry{{Name: "../escape"}}
+	m.files.Focus = browser.Remote
 	for _, key := range []string{"s", "v", "n"} {
 		updated, cmd := m.Update(keyMsg(key))
 		page := updated.(Model)
-		if cmd != nil || page.files.operation.active || page.files.drawer.kind != 0 || page.statusMsg != "Invalid file name" {
+		if cmd != nil || page.files.operation.active || page.files.Drawer.Kind != 0 || page.notice.Message != "Invalid file name" {
 			t.Errorf("unsafe name accepted by %q", key)
 		}
 	}
@@ -266,14 +245,14 @@ func TestSFTPViewReservesFooterForDrawers(t *testing.T) {
 	for _, size := range [][2]int{{32, 8}, {32, 12}, {48, 16}, {80, 18}, {120, 22}} {
 		for _, mode := range []string{"files", "preview", "rename", "transfer", "loading", "both"} {
 			m := newTestModel(nil)
-			m.screen = ScreenSFTP
+			m.screen = components.ScreenSFTP
 			m.resize(size[0], size[1])
-			m.files.panels[local].files = make([]sftp.FileEntry, 100)
+			m.files.Panels[browser.Local].Entries = make([]sftp.FileEntry, 100)
 			switch mode {
 			case "preview":
-				m.files.drawer = fileDrawer{kind: previewDrawer, text: strings.Repeat("text\n", 20)}
+				m.files.Drawer = browser.Drawer{Kind: browser.Preview, Text: strings.Repeat("text\n", 20)}
 			case "rename":
-				m.files.drawer = fileDrawer{kind: renameDrawer, text: strings.Repeat("name", 32)}
+				m.files.Drawer = browser.Drawer{Kind: browser.Rename, Text: strings.Repeat("name", 32)}
 			case "transfer", "both":
 				m.files.operation.active = mode == "both"
 				m.files.transfer.active = true

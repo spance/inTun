@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// FailureCode identifies a failure independently of transport error text.
 type FailureCode string
 
 const (
@@ -26,6 +27,7 @@ const (
 	FailureUDPRelay          FailureCode = "UDP_RELAY_FAILED"
 )
 
+// Failure records the operation, display detail and original error.
 type Failure struct {
 	Code   FailureCode
 	Op     string
@@ -33,6 +35,7 @@ type Failure struct {
 	Cause  error
 }
 
+// Error formats the code and detail for diagnostics.
 func (f *Failure) Error() string {
 	if f == nil {
 		return ""
@@ -50,6 +53,7 @@ func (f *Failure) Error() string {
 	return string(f.Code) + ": " + detail
 }
 
+// Unwrap returns the underlying transport cause.
 func (f *Failure) Unwrap() error {
 	if f == nil {
 		return nil
@@ -57,6 +61,7 @@ func (f *Failure) Unwrap() error {
 	return f.Cause
 }
 
+// NewFailure classifies a cause at the point of failure.
 func NewFailure(code FailureCode, op string, cause error) *Failure {
 	failure := &Failure{Code: code, Op: op, Cause: cause}
 	if cause != nil {

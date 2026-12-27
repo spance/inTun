@@ -10,6 +10,7 @@ import (
 
 const previewLimit = 4096
 
+// PreviewLocal reads a bounded preview of a regular local file.
 func PreviewLocal(ctx context.Context, path string) (string, error) {
 	data, err := readPreview(ctx, localSide{}, path)
 	if err != nil {
@@ -21,6 +22,7 @@ func PreviewLocal(ctx context.Context, path string) (string, error) {
 	return string(data), nil
 }
 
+// Preview reads a bounded remote preview while holding the operation slot.
 func (s *Client) Preview(ctx context.Context, path string) (string, error) {
 	fs, done, err := s.beginOperation(ctx)
 	if err != nil {

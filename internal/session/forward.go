@@ -2,6 +2,7 @@ package session
 
 import "fmt"
 
+// TunnelType identifies the listener side or a dynamic SOCKS listener.
 type TunnelType int
 
 const (
@@ -10,6 +11,7 @@ const (
 	Dynamic
 )
 
+// String returns the display name, or Unknown for an invalid value.
 func (t TunnelType) String() string {
 	switch t {
 	case Local:
@@ -23,6 +25,7 @@ func (t TunnelType) String() string {
 	}
 }
 
+// NetworkProtocol describes the payload, not the underlying SSH transport.
 type NetworkProtocol int
 
 const (
@@ -30,6 +33,7 @@ const (
 	UDP
 )
 
+// String returns the display name, or Unknown for an invalid value.
 func (p NetworkProtocol) String() string {
 	switch p {
 	case TCP:
@@ -41,6 +45,8 @@ func (p NetworkProtocol) String() string {
 	}
 }
 
+// ForwardSpec keeps addresses on their physical sides. Remote listens on RemoteAddr;
+// Local and Dynamic listen on LocalAddr.
 type ForwardSpec struct {
 	Type       TunnelType
 	Protocol   NetworkProtocol
@@ -48,6 +54,7 @@ type ForwardSpec struct {
 	RemoteAddr string
 }
 
+// Validate checks address syntax and mode compatibility without opening sockets.
 func (s ForwardSpec) Validate() error {
 	if s.Type < Local || s.Type > Dynamic {
 		return fmt.Errorf("unknown tunnel type: %d", s.Type)

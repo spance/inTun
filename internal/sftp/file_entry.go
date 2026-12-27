@@ -9,6 +9,7 @@ import (
 	"time"
 )
 
+// FileEntry describes a directory item without following a symbolic link.
 type FileEntry struct {
 	Name    string
 	Size    int64
@@ -17,6 +18,7 @@ type FileEntry struct {
 	IsDir   bool
 }
 
+// FileEntryKind distinguishes regular files, directories, links and special entries.
 func FileEntryKind(entry FileEntry) string {
 	if entry.IsDir {
 		return "directory"

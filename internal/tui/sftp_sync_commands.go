@@ -78,7 +78,7 @@ func (m filePage) transferred(msg sftpTransferResult) tea.Cmd {
 	if m.transfer.progress != nil {
 		m.transfer.progress.SetActive(false)
 	}
-	m.setStatusConfirm(formatTransferResult(msg))
+	m.notice, m.statusTicks = transferNotice(msg), 0
 	if m.client == nil || msg.err != nil && msg.report.FilesCopied == 0 {
 		return nil
 	}

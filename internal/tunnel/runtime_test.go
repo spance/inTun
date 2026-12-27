@@ -25,7 +25,7 @@ func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("late", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		_, err := m.Create(localMapping("late", &session.SSHConfig{Host: "example.com"}))
 		createDone <- err
 	}()
 	<-started
@@ -47,7 +47,7 @@ func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 func TestDeletedTunnelCannotBeStartedThroughStaleReference(t *testing.T) {
 	exec := testutil.NewMockExecutor()
 	m := newTestManager(exec)
-	tun, err := m.Create("deleted", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("deleted", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestRestartSupersedesBlockedConnectionGeneration(t *testing.T) {
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("restart", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		_, err := m.Create(localMapping("restart", &session.SSHConfig{Host: "example.com"}))
 		createDone <- err
 	}()
 	<-firstStarted
@@ -121,7 +121,7 @@ func TestStopCancelsInFlightConnectContextAndAuthRequests(t *testing.T) {
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := m.Create("cancel", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		_, err := m.Create(localMapping("cancel", &session.SSHConfig{Host: "example.com"}))
 		createDone <- err
 	}()
 	<-started
@@ -149,7 +149,7 @@ func TestLateFinalCountersDoNotChangeNewRunRate(t *testing.T) {
 	exec := testutil.NewMockExecutor()
 	m := newTestManager(exec)
 	defer m.StopAll()
-	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestFailureReleasesRunAndSettlesTrafficExactlyOnce(t *testing.T) {
 	exec := testutil.NewMockExecutor()
 	m := newTestManager(exec)
 	defer m.StopAll()
-	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestFailureReleasesRunAndSettlesTrafficExactlyOnce(t *testing.T) {
 func TestFinalSampleHandlesIndependentCounterResets(t *testing.T) {
 	exec := testutil.NewMockExecutor()
 	m := newTestManager(exec)
-	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestFailedRunCancelsPromptContextAndReleasesOwnership(t *testing.T) {
 			return conn, nil
 		}
 		m := newTestManager(exec)
-		tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+		tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 		if async {
 			if err != nil {
 				t.Fatal(err)

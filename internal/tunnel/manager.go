@@ -12,6 +12,7 @@ import (
 	"github.com/spance/intun/internal/sftp"
 )
 
+// Manager serializes membership changes while each Tunnel protects its own run.
 type Manager struct {
 	tunnels  []*Tunnel
 	nextID   int
@@ -21,12 +22,15 @@ type Manager struct {
 	history  *History
 }
 
+// Dependencies supplies the transport, root prompt context and optional shared
+// history.
 type Dependencies struct {
 	Executor session.Executor
 	Auth     *session.AuthContext
 	History  *History
 }
 
+// NewManager borrows the supplied history; its owner closes it after StopAll.
 func NewManager(deps Dependencies) *Manager {
 	return &Manager{
 		nextID:   1,
@@ -55,21 +59,27 @@ func (m *Manager) rememberReady(t *Tunnel, connectedAt time.Time) {
 	}
 }
 
-func (m *Manager) Create(name string, cfg *session.SSHConfig, tunnelType session.TunnelType, localPort, remotePort string) (*Tunnel, error) {
-	return m.CreateWithProtocol(name, cfg, tunnelType, session.TCP, localPort, remotePort)
+// CreateRequest describes a single mapping. Create snapshots the profile so
+// later edits to an SSH host cannot retarget a restart.
+type CreateRequest struct {
+	Name    string
+	Profile *session.SSHConfig
+	Forward session.ForwardSpec
 }
 
-func (m *Manager) CreateWithProtocol(name string, cfg *session.SSHConfig, tunnelType session.TunnelType, protocol session.NetworkProtocol, localPort, remotePort string) (*Tunnel, error) {
+// Create registers a connecting tunnel before starting transport work. A
+// startup error leaves the returned tunnel visible for inspection or restart.
+func (m *Manager) Create(req CreateRequest) (*Tunnel, error) {
 	m.mu.Lock()
 	t := &Tunnel{
 		id:        m.nextID,
-		name:      name,
-		forward:   session.ForwardSpec{Type: tunnelType, Protocol: protocol, LocalAddr: localPort, RemoteAddr: remotePort},
+		name:      req.Name,
+		forward:   req.Forward,
 		status:    StatusConnecting,
 		createdAt: time.Now(),
 	}
-	if cfg != nil {
-		t.sshConfig = cfg.Clone()
+	if req.Profile != nil {
+		t.sshConfig = req.Profile.Clone()
 		t.hasSSHConfig = true
 	}
 	m.nextID++
@@ -119,6 +129,7 @@ func (m *Manager) startTunnel(t *Tunnel) error {
 	return nil
 }
 
+// Stop cancels the current generation without removing the mapping.
 func (m *Manager) Stop(id int) error {
 	t := m.find(id)
 	if t == nil {
@@ -128,6 +139,7 @@ func (m *Manager) Stop(id int) error {
 	return nil
 }
 
+// Restart replaces the run and invalidates outstanding callbacks for the same ID.
 func (m *Manager) Restart(id int) error {
 	t := m.find(id)
 	if t == nil {
@@ -136,6 +148,8 @@ func (m *Manager) Restart(id int) error {
 	return m.startTunnel(t)
 }
 
+// Delete removes a tunnel permanently, including for callers retaining its old
+// handle.
 func (m *Manager) Delete(id int) error {
 	m.mu.Lock()
 	var removed *Tunnel
@@ -160,6 +174,7 @@ func (m *Manager) members() []*Tunnel {
 	return slices.Clone(m.tunnels)
 }
 
+// StopAll stops a snapshot of current members. Stop creating tunnels before shutdown.
 func (m *Manager) StopAll() {
 	for _, t := range m.members() {
 		t.stopRuntime(false)
@@ -177,6 +192,7 @@ func (m *Manager) find(id int) *Tunnel {
 	return nil
 }
 
+// Get returns a detached snapshot, or false if the ID is not present.
 func (m *Manager) Get(id int) (Snapshot, bool) {
 	t := m.find(id)
 	if t == nil {
@@ -185,6 +201,8 @@ func (m *Manager) Get(id int) (Snapshot, bool) {
 	return t.Snapshot(), true
 }
 
+// List snapshots in creation order. Each item is consistent, not a single global
+// instant.
 func (m *Manager) List() []Snapshot {
 	tunnels := m.members()
 	snapshots := make([]Snapshot, 0, len(tunnels))
@@ -194,12 +212,15 @@ func (m *Manager) List() []Snapshot {
 	return snapshots
 }
 
+// Sample updates rates using local counters only; it never probes the network.
 func (m *Manager) Sample(now time.Time) {
 	for _, t := range m.members() {
 		t.refreshStats(now)
 	}
 }
 
+// GetSFTPClient opens a caller-owned subsystem on the current running generation. A
+// late result is closed and rejected after stop or restart.
 func (m *Manager) GetSFTPClient(id int) (sftp.RemoteFS, error) {
 	t := m.find(id)
 	if t == nil {

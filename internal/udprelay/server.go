@@ -13,12 +13,14 @@ const (
 	defaultSweepInterval = 5 * time.Second
 )
 
+// RelayOptions limits idle time and concurrent peers. Zero fields use defaults.
 type RelayOptions struct {
 	IdleTimeout     time.Duration
 	SweepInterval   time.Duration
 	MaxAssociations int
 }
 
+// TargetHooks reports failures scoped to one peer.
 type TargetHooks struct {
 	OnAssociationError func(id uint32, err error)
 }
@@ -36,6 +38,8 @@ func (o RelayOptions) withDefaults() RelayOptions {
 	return o
 }
 
+// ServeTargetStream sends Ready before processing frames on the remote command's
+// streams.
 func ServeTargetStream(ctx context.Context, input io.Reader, output io.Writer, target string, options RelayOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -53,6 +57,7 @@ func ServeTargetStream(ctx context.Context, input io.Reader, output io.Writer, t
 	return relay.Serve(ctx)
 }
 
+// ServeTarget processes an established transport without sending a second Ready.
 func ServeTarget(ctx context.Context, transport FrameTransport, target string, options RelayOptions, hooks TargetHooks) error {
 	if err := ctx.Err(); err != nil {
 		return err

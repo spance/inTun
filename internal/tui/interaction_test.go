@@ -10,6 +10,10 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/prompt"
+	"github.com/spance/intun/internal/tui/tunnels"
 )
 
 func TestKeyOwnershipAcrossHelpAndAuthentication(t *testing.T) {
@@ -26,11 +30,11 @@ func TestKeyOwnershipAcrossHelpAndAuthentication(t *testing.T) {
 		t.Fatal("help, release or repeat dispatched a destructive command")
 	}
 	request := session.AuthRequest{Type: session.AuthRequestPassword, Response: make(chan session.AuthResponse, 1)}
-	m = updateModel(m, authRequestMsg{request})
+	m = updateModel(m, prompt.RequestMsg{Request: request})
 	m = updateModel(m, keyMsg("?"))
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: 'c', Mod: tea.ModCtrl}))
 	m = updateModel(m, tea.PasteMsg{Content: "ignored"})
-	if !strings.Contains(stripANSI(m.View().Content), "Confirm Exit") || m.auth.input != "?" {
+	if !strings.Contains(stripANSI(m.View().Content), "Confirm Exit") {
 		t.Fatal("paste or drawing bypassed the exit dialog")
 	}
 	m = updateModel(m, keyEsc())
@@ -70,22 +74,22 @@ func TestWizardReturnsToSourceAndSelectsNewTunnel(t *testing.T) {
 	m = updateModel(m, tea.PasteMsg{Content: "dev@example.com:2222"})
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyEsc())
-	if m.screen != ScreenInputHost || !m.create.picker.manual.Focused() || m.create.picker.manual.Value() != "dev@example.com:2222" {
+	if m.screen != components.ScreenInputHost || !strings.Contains(stripANSI(m.View().Content), "dev@example.com:2222") {
 		t.Fatal("back lost the manual host edit")
 	}
 	for _, msg := range []tea.Msg{keyEnter(), keyEnter(), tea.PasteMsg{Content: "2020"}, keyEnter(), tea.PasteMsg{Content: "80"}, keyEnter()} {
 		m = updateModel(m, msg)
 	}
-	current, ok := m.list.frame().current()
-	if !ok || m.screen != ScreenMain || current.Name != "example.com" || m.list.selected != 1 {
+	current, ok := m.list.Frame().Current()
+	if !ok || m.screen != components.ScreenMain || current.Name != "example.com" || m.list.Index() != 1 {
 		t.Fatalf("new tunnel wasn't selected: %+v", current)
 	}
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
-	if m.list.selected != 0 {
+	if m.list.Index() != 0 {
 		t.Fatal("Home did not select first tunnel")
 	}
 	m = updateModel(m, keyPgDown())
-	if m.list.selected != 1 {
+	if m.list.Index() != 1 {
 		t.Fatal("PgDown did not advance")
 	}
 }
@@ -96,7 +100,7 @@ func TestFilteredHostBackRestoresQuery(t *testing.T) {
 	for _, msg := range []tea.Msg{keyMsg("c"), keyMsg("/"), keyMsg("b"), keyEnter(), keyEsc()} {
 		m = updateModel(m, msg)
 	}
-	if !m.create.picker.filtering || !m.create.picker.filter.Focused() || m.create.picker.filter.Value() != "b" {
+	if !m.create.Filtering() || !strings.Contains(stripANSI(m.View().Content), "1-1/1") {
 		t.Fatal("a hidden filter was left on the host list")
 	}
 }
@@ -104,10 +108,12 @@ func TestFilteredHostBackRestoresQuery(t *testing.T) {
 func TestTrafficSamplesAtMonitorCadence(t *testing.T) {
 	m := newTestModelWithTunnel()
 	defer m.Close()
+	controls := &listControlsStub{}
+	m.list = tunnels.New(controls)
 	for i := range 6 {
 		m = updateModel(m, tickMsg{at: time.Unix(10, 0).Add(time.Duration(i) * 500 * time.Millisecond)})
 	}
-	if samples := len(m.list.history[1]); samples != 3 {
+	if samples := controls.reads; samples != 3 {
 		t.Fatalf("got %d samples in three seconds", samples)
 	}
 }
@@ -115,18 +121,22 @@ func TestTrafficSamplesAtMonitorCadence(t *testing.T) {
 func TestFileNavigationPreviewAndRefresh(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.resize(110, 21)
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "a"}, {Name: "b"}}
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "a"}, {Name: "b"}}
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
 	var lines []string
 	for i := range 20 {
 		lines = append(lines, fmt.Sprintf("row-%02d", i))
 	}
-	m.files.drawer = fileDrawer{kind: previewDrawer, text: strings.Join(lines, "\n")}
+	m.files.Drawer = browser.Drawer{Kind: browser.Preview, Text: strings.Join(lines, "\n")}
 	m = updateModel(m, keyPgDown())
-	if m.files.drawer.offset != m.filePage().layout().previewRows || m.files.panels[local].cursor.index != 2 {
+	if m.files.Drawer.Offset != m.filePage().frame().Layout().PreviewRows || m.files.Panels[browser.Local].Cursor.Index != 2 {
 		t.Fatal("preview navigation escaped the drawer")
+	}
+	m = updateModel(m, keyPgUp())
+	if m.files.Drawer.Offset != 0 || m.files.Panels[browser.Local].Cursor.Index != 2 {
+		t.Fatal("page up did not restore the first preview row")
 	}
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
 	m.resize(130, 42)
@@ -139,13 +149,29 @@ func TestFileNavigationPreviewAndRefresh(t *testing.T) {
 		t.Fatal("refresh wasn't scheduled")
 	}
 	m = updateModel(m, sftpRefreshResultMsg{operationID: m.files.operation.id, localFiles: []sftp.FileEntry{{Name: "a"}, {Name: "aa"}, {Name: "b"}}})
-	if m.files.panels[local].cursor.index != 3 {
+	if m.files.Panels[browser.Local].Cursor.Index != 3 {
 		t.Fatal("refresh selected a different file")
 	}
 	m = updateModel(m, keyMsg("n"))
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: 'u', Mod: tea.ModCtrl}))
 	m = updateModel(m, tea.PasteMsg{Content: "report.txt"})
-	if m.files.drawer.text != "report.txt" {
+	if m.files.Drawer.Text != "report.txt" {
 		t.Fatal("rename did not accept a pasted basename")
+	}
+}
+
+func TestBrowserHelpFollowsActiveWork(t *testing.T) {
+	m := newTestModel(nil)
+	defer m.Close()
+	m.screen = components.ScreenSFTP
+	m.resize(100, 30)
+	for _, active := range []bool{false, true} {
+		m.files.transfer.active = active
+		m = updateModel(m, keyMsg("?"))
+		view := checkedPage(t, m)
+		if !strings.Contains(view, "Parent") || strings.Contains(view, "Refresh") == active {
+			t.Fatalf("help disagrees with transfer state %v:\n%s", active, view)
+		}
+		m = updateModel(m, keyEsc())
 	}
 }

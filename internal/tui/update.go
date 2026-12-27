@@ -6,6 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/prompt"
 	"golang.org/x/term"
 )
 
@@ -17,6 +19,7 @@ func checkTerminalSize() tea.Msg {
 	return sizeMsg{width: w, height: h}
 }
 
+// Update consumes one terminal event or command result and returns the new state.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	layer := m.inputLayer()
 	cmd := m.dispatch(msg)
@@ -50,23 +53,23 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		// The monitor publishes once per second; UI ticks also drive
 		// half-second notifications and the transfer rate display.
 		if m.lastTrafficSample.IsZero() || msg.at.Sub(m.lastTrafficSample) >= time.Second {
-			m.list.sample()
+			m.list.Sample()
 			m.lastTrafficSample = msg.at
 		}
-		if !m.statusConfirm && m.statusTicks > 0 {
+		if !m.notice.RequireAck && m.statusTicks > 0 {
 			m.statusTicks--
 			if m.statusTicks == 0 {
-				m.statusMsg = ""
+				m.notice.Message = ""
 			}
 		}
 		spin := m.filePage().tick(m.filePageVisible())
 		return tea.Batch(spin, nextTick(), checkTerminalSize)
-	case authRequestMsg:
-		return m.auth.show(m.cancelCtx, msg.request)
-	case authExpiredMsg:
-		return m.auth.dismiss(m.cancelCtx, msg.response)
+	case prompt.RequestMsg:
+		return m.auth.Show(m.cancelCtx, msg.Request)
+	case prompt.ExpiredMsg:
+		return m.auth.Dismiss(m.cancelCtx, msg.Response)
 	case sftpOpenResultMsg:
-		if m.screen != ScreenMain {
+		if m.screen != components.ScreenMain {
 			if msg.Client != m.files.client {
 				return closeFileClient(msg.Client)
 			}
@@ -74,12 +77,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		}
 		opened, cmd := m.filePage().opened(msg)
 		if opened {
-			m.screen = ScreenSFTP
+			m.screen = components.ScreenSFTP
 			m.showHelp = false
 		}
 		return cmd
 	default:
-		if m.screen == ScreenSFTP {
+		if m.screen == components.ScreenSFTP {
 			return m.filePage().update(msg)
 		}
 	}
@@ -88,12 +91,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
-	m.create.resize(width, height)
-	if m.screen == ScreenSFTP {
-		m.filePage().fitPanels()
+	m.create.Resize(width, height)
+	if m.screen == components.ScreenSFTP {
+		m.filePage().frame().Fit()
 	}
 }
 
 func (m *Model) filePageVisible() bool {
-	return m.screen == ScreenSFTP && !m.tooSmall() && m.inputLayer() == pageLayer
+	return m.screen == components.ScreenSFTP && !m.tooSmall() && m.inputLayer() == pageLayer
 }

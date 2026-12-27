@@ -15,6 +15,7 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
+// KnownHosts verifies keys against the current user's OpenSSH host file.
 type KnownHosts struct {
 	path string
 }
@@ -23,6 +24,7 @@ type KnownHosts struct {
 // Never hold the file lock while waiting for an interactive decision.
 var knownHostsFile sync.RWMutex
 
+// NewKnownHosts resolves the file location without trusting its contents.
 func NewKnownHosts() (*KnownHosts, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -31,6 +33,8 @@ func NewKnownHosts() (*KnownHosts, error) {
 	return &KnownHosts{path: filepath.Join(home, ".ssh", "known_hosts")}, nil
 }
 
+// VerifyHostKey prompts for unknown keys only, never for a changed key or invalid
+// file.
 func (k *KnownHosts) VerifyHostKey(ctx *session.AuthContext, id int, host string, port string, key ssh.PublicKey) error {
 	if port == "" {
 		port = "22"
@@ -91,6 +95,7 @@ func (k *KnownHosts) check(address string, key ssh.PublicKey) (bool, error) {
 	return false, session.NewFailure(session.FailureHostKeyMismatch, "verify host", fmt.Errorf("%s key changed", host))
 }
 
+// Add rechecks under the process lock before appending an approved key.
 func (k *KnownHosts) Add(hostname string, key ssh.PublicKey) error {
 	knownHostsFile.Lock()
 	defer knownHostsFile.Unlock()

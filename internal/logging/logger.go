@@ -7,6 +7,7 @@ import (
 	"sync"
 )
 
+// EnvLogPath opts into file diagnostics at process startup.
 const EnvLogPath = "INTUN_LOG"
 
 const maxLogSize = 5 << 20
@@ -21,6 +22,7 @@ func init() {
 	defaultLogger, defaultCloser = newFromEnv()
 }
 
+// Default returns the shared logger, which discards records unless configured.
 func Default() *slog.Logger {
 	return defaultLogger
 }
@@ -50,6 +52,7 @@ func newFromEnv() (*slog.Logger, io.Closer) {
 	return logger, f
 }
 
+// Close releases the process log sink during shutdown.
 func Close() error {
 	var err error
 	closeOnce.Do(func() {

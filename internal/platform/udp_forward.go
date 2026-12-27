@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -69,7 +70,7 @@ func startRemoteUDPForward(conn *SSHConnection, client *ssh.Client, spec session
 	}
 	remote, err := startRemoteUDPRelay(client, "listen", spec.RemoteAddr)
 	if err != nil {
-		return session.NewFailure(session.FailureUDPRelay, "start remote relay", err)
+		return session.WrapFailure(session.FailureUDPRelay, "start remote relay", err)
 	}
 	transport := newCountingFrameTransport(remote.transport, &conn.totalUpload, &conn.totalDownload)
 	logLimiter := logging.NewRateLimiter(5 * time.Second)
@@ -120,31 +121,31 @@ type remoteUDPRelay struct {
 }
 
 func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRelay, error) {
-	session, err := client.NewSession()
+	channel, err := client.NewSession()
 	if err != nil {
 		return nil, fmt.Errorf("create remote session: %w", err)
 	}
-	stdin, err := session.StdinPipe()
+	stdin, err := channel.StdinPipe()
 	if err != nil {
-		_ = session.Close()
+		_ = channel.Close()
 		return nil, fmt.Errorf("open relay input: %w", err)
 	}
-	stdout, err := session.StdoutPipe()
+	stdout, err := channel.StdoutPipe()
 	if err != nil {
-		_ = session.Close()
+		_ = channel.Close()
 		return nil, fmt.Errorf("open relay output: %w", err)
 	}
 	stderr := newBoundedBuffer(4096)
-	session.Stderr = stderr
+	channel.Stderr = stderr
 	addressToken := base64.RawURLEncoding.EncodeToString([]byte(udpForwardAddr(address)))
 	command := fmt.Sprintf("intun relay udp %s --address-token %s", mode, addressToken)
-	if err := session.Start(command); err != nil {
-		_ = session.Close()
+	if err := channel.Start(command); err != nil {
+		_ = channel.Close()
 		return nil, fmt.Errorf("start remote relay: %w", err)
 	}
 
-	transport := udprelay.NewStreamTransport(stdout, stdin, session)
-	ready, err := readRelayReady(transport, session)
+	transport := udprelay.NewStreamTransport(stdout, stdin, channel)
+	ready, err := readRelayReady(transport, channel)
 	if err != nil {
 		_ = transport.Close()
 		if detail := strings.TrimSpace(stderr.String()); detail != "" {
@@ -154,13 +155,17 @@ func startRemoteUDPRelay(client *ssh.Client, mode, address string) (*remoteUDPRe
 	}
 	if ready.Type == udprelay.FrameError {
 		_ = transport.Close()
-		return nil, fmt.Errorf("%s", strings.TrimSpace(string(ready.Payload)))
+		detail := errors.New(strings.TrimSpace(string(ready.Payload)))
+		if mode == "listen" && ready.AssociationID == 0 {
+			return nil, session.NewFailure(session.FailureUDPListen, "remote UDP listen", detail)
+		}
+		return nil, detail
 	}
 	if ready.Type != udprelay.FrameReady {
 		_ = transport.Close()
 		return nil, fmt.Errorf("unexpected startup frame %d", ready.Type)
 	}
-	return &remoteUDPRelay{session: session, transport: transport, ready: ready}, nil
+	return &remoteUDPRelay{session: channel, transport: transport, ready: ready}, nil
 }
 
 func udpForwardAddr(addr string) string {

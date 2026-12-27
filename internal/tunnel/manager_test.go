@@ -8,6 +8,13 @@ import (
 	"github.com/spance/intun/internal/testutil"
 )
 
+func localMapping(name string, profile *session.SSHConfig) CreateRequest {
+	return CreateRequest{
+		Name: name, Profile: profile,
+		Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "80"},
+	}
+}
+
 func TestManagerCreate(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
@@ -18,7 +25,7 @@ func TestManagerCreate(t *testing.T) {
 		User: "testuser",
 	}
 
-	tunnel, err := m.Create("test-tunnel", cfg, session.Local, "8080", "80")
+	tunnel, err := m.Create(localMapping("test-tunnel", cfg))
 	if err != nil {
 		t.Fatalf("Create failed: %v", err)
 	}
@@ -45,7 +52,7 @@ func TestManagerCreateError(t *testing.T) {
 
 	cfg := &session.SSHConfig{Host: "example.com"}
 
-	tunnel, err := m.Create("test", cfg, session.Local, "8080", "80")
+	tunnel, err := m.Create(localMapping("test", cfg))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -68,7 +75,7 @@ func TestManagerCreateKeepsAsyncConnectionConnectingUntilReady(t *testing.T) {
 	}
 	m := newTestManager(mockExec)
 
-	tun, err := m.Create("slow", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("slow", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatalf("Create returned error for in-progress connection: %v", err)
 	}
@@ -83,7 +90,7 @@ func TestManagerCreateKeepsAsyncConnectionConnectingUntilReady(t *testing.T) {
 	}
 }
 
-func TestManagerCreateWithProtocolPassesForwardSpec(t *testing.T) {
+func TestManagerCreatePassesForwardSpec(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	var captured session.ForwardSpec
 	mockExec.ConnectFn = func(cfg *session.SSHConfig, spec session.ForwardSpec) (*testutil.MockConnection, error) {
@@ -91,7 +98,10 @@ func TestManagerCreateWithProtocolPassesForwardSpec(t *testing.T) {
 		return testutil.NewMockConnection(), nil
 	}
 	m := newTestManager(mockExec)
-	tun, err := m.CreateWithProtocol("udp", &session.SSHConfig{Host: "example.com"}, session.Local, session.UDP, "127.0.0.1:5353", "127.0.0.1:53")
+	tun, err := m.Create(CreateRequest{
+		Name: "udp", Profile: &session.SSHConfig{Host: "example.com"},
+		Forward: session.ForwardSpec{Type: session.Local, Protocol: session.UDP, LocalAddr: "127.0.0.1:5353", RemoteAddr: "127.0.0.1:53"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +119,7 @@ func TestManagerCreateAsyncConnectionFailureBecomesError(t *testing.T) {
 	}
 	m := newTestManager(mockExec)
 
-	tun, err := m.Create("slow-fail", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("slow-fail", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatalf("Create returned error for in-progress connection: %v", err)
 	}
@@ -129,10 +139,14 @@ func TestManagerList(t *testing.T) {
 	m := newTestManager(mockExec)
 
 	cfg := &session.SSHConfig{Host: "host1"}
-	m.Create("t1", cfg, session.Local, "8080", "80")
+	if _, err := m.Create(localMapping("t1", cfg)); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg2 := &session.SSHConfig{Host: "host2"}
-	m.Create("t2", cfg2, session.Remote, "9090", "90")
+	if _, err := m.Create(CreateRequest{Name: "t2", Profile: cfg2, Forward: session.ForwardSpec{Type: session.Remote, LocalAddr: "9090", RemoteAddr: "90"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	list := m.List()
 	if len(list) != 2 {
@@ -145,10 +159,12 @@ func TestManagerStop(t *testing.T) {
 	m := newTestManager(mockExec)
 
 	cfg := &session.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
-
-	err := m.Stop(tunnel.ID())
+	tunnel, err := m.Create(localMapping("test", cfg))
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Stop(tunnel.ID()); err != nil {
 		t.Fatalf("Stop failed: %v", err)
 	}
 
@@ -171,10 +187,12 @@ func TestManagerDelete(t *testing.T) {
 	m := newTestManager(mockExec)
 
 	cfg := &session.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
-
-	err := m.Delete(tunnel.ID())
+	tunnel, err := m.Create(localMapping("test", cfg))
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Delete(tunnel.ID()); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 
@@ -188,12 +206,16 @@ func TestManagerRestart(t *testing.T) {
 	m := newTestManager(mockExec)
 
 	cfg := &session.SSHConfig{Host: "example.com"}
-	tunnel, _ := m.Create("test", cfg, session.Local, "8080", "80")
-
-	m.Stop(tunnel.ID())
-
-	err := m.Restart(tunnel.ID())
+	tunnel, err := m.Create(localMapping("test", cfg))
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Stop(tunnel.ID()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(tunnel.ID()); err != nil {
 		t.Fatalf("Restart failed: %v", err)
 	}
 
@@ -211,11 +233,11 @@ func TestManagerGetReturnsMatchingTunnel(t *testing.T) {
 	m := newTestManager(mockExec)
 	cfg := &session.SSHConfig{Host: "example.com"}
 
-	first, err := m.Create("first", cfg, session.Local, "8080", "80")
+	first, err := m.Create(localMapping("first", cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := m.Create("second", cfg, session.Remote, "9090", "90")
+	second, err := m.Create(CreateRequest{Name: "second", Profile: cfg, Forward: session.ForwardSpec{Type: session.Remote, LocalAddr: "9090", RemoteAddr: "90"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +259,7 @@ func TestManagerUsesInjectedExecutor(t *testing.T) {
 	m := NewManager(Dependencies{Executor: mockExec, Auth: authCtx})
 
 	cfg := &session.SSHConfig{Host: "example.com"}
-	if _, err := m.Create("test", cfg, session.Local, "8080", "80"); err != nil {
+	if _, err := m.Create(localMapping("test", cfg)); err != nil {
 		t.Fatal(err)
 	}
 	if mockExec.GetCallCount() != 1 {

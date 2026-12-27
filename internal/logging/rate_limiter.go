@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// RateLimiter groups repeated diagnostics by a bounded set of caller-provided keys.
 type RateLimiter struct {
 	mu       sync.Mutex
 	interval time.Duration
@@ -17,6 +18,7 @@ type rateLimitEvent struct {
 	suppressed int
 }
 
+// NewRateLimiter allows one event per key per interval, defaulting to one second.
 func NewRateLimiter(interval time.Duration) *RateLimiter {
 	if interval <= 0 {
 		interval = time.Second
@@ -28,6 +30,7 @@ func NewRateLimiter(interval time.Duration) *RateLimiter {
 	}
 }
 
+// Allow returns the count suppressed since the previous allowed event on this key.
 func (l *RateLimiter) Allow(key string) (allowed bool, suppressed int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

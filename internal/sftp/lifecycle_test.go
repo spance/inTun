@@ -4,8 +4,45 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestCloseAfterCancelAllowsCleanupButBoundsStalls(t *testing.T) {
+	for _, stalled := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			fs := newFakeRemoteFS(nil)
+			client := NewClient(fs)
+			_, finish, err := client.beginOperation(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- client.CloseAfterCancel() }()
+			synctest.Wait()
+			select {
+			case <-client.closeDone:
+				t.Fatal("subsystem closed before staging cleanup")
+			default:
+			}
+			if _, err := client.ReadRemoteDir(t.Context(), "/"); !errors.Is(err, ErrClientClosed) {
+				t.Fatalf("queued read during shutdown: %v", err)
+			}
+			if !stalled {
+				finish()
+			}
+			start := time.Now()
+			if err := <-done; err != nil || fs.closed != 1 {
+				t.Fatalf("close: %v, calls=%d", err, fs.closed)
+			}
+			if stalled {
+				finish()
+			} else if time.Since(start) != 0 {
+				t.Fatal("close waited for the timeout after cleanup completed")
+			}
+		})
+	}
+}
 
 type slowCloseRemote struct {
 	*fakeRemoteFS

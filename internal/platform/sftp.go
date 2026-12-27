@@ -24,6 +24,7 @@ func (remoteFS) Disconnected(err error) bool {
 	return errors.Is(err, driver.ErrSSHFxNoConnection) || errors.Is(err, driver.ErrSSHFxConnectionLost)
 }
 
+// NewSFTPClient opens a separately closable subsystem on the shared SSH transport.
 func (c *SSHConnection) NewSFTPClient() (sftp.RemoteFS, error) {
 	client := c.activeClient()
 	if client == nil {

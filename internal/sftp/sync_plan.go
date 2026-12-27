@@ -8,6 +8,7 @@ import (
 	"slices"
 )
 
+// SyncDirection determines which filesystem owns Source and which owns Target.
 type SyncDirection int
 
 const (
@@ -15,6 +16,7 @@ const (
 	SyncDownload
 )
 
+// SyncRequest names exact paths, not an implicit destination directory.
 type SyncRequest struct {
 	Direction      SyncDirection
 	Source, Target string
@@ -28,6 +30,7 @@ type SyncPlan struct {
 	confirmed bool
 }
 
+// PlanSummary is a detached description of the planned work, not an execution token.
 type PlanSummary struct {
 	SyncRequest
 	TotalBytes int64
@@ -51,6 +54,7 @@ type syncEntry struct {
 
 func (e syncEntry) isDir() bool { return e.end != 0 }
 
+// Summary copies the bounded detail lists so callers cannot edit the manifest.
 func (p SyncPlan) Summary() PlanSummary {
 	if p.manifest == nil {
 		return PlanSummary{}
@@ -61,15 +65,18 @@ func (p SyncPlan) Summary() PlanSummary {
 	return s
 }
 
+// NeedsConfirmation is true for unapproved recursive scans and overwrites.
 func (p SyncPlan) NeedsConfirmation() bool {
 	return p.manifest != nil && !p.confirmed && (p.manifest.summary.Recursive || p.manifest.summary.Overwrites.HasOverwrites())
 }
 
+// Confirmed returns an approved copy of this plan, never permission to rescan.
 func (p SyncPlan) Confirmed() SyncPlan {
 	p.confirmed = true
 	return p
 }
 
+// Plan captures a session-bound manifest without writing to the destination.
 func (s *Client) Plan(ctx context.Context, request SyncRequest) (SyncPlan, error) {
 	if err := checkCanceled(ctx); err != nil {
 		return SyncPlan{}, err
@@ -155,6 +162,9 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 	if err != nil {
 		return m.skip(ctx, source, fmt.Errorf("read directory: %w", err))
 	}
+	// The listing already bounds the immediate children. Reserve their slots
+	// together so a large flat tree does not repeatedly copy the manifest.
+	m.entries = slices.Grow(m.entries, len(names)+1)
 	index := len(m.entries)
 	m.entries = append(m.entries, entry)
 	seen := make(map[string]struct{}, len(names))

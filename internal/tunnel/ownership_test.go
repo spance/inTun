@@ -75,7 +75,7 @@ func TestTunnelOwnsProfile(t *testing.T) {
 		Host: "example.com", IdentityFiles: []string{"original"},
 		ProxyJumps: []session.SSHConfig{{Host: "jump", IdentityFiles: []string{"jump-key"}}},
 	}
-	tun, err := m.Create("test", cfg, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", cfg))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 package udprelay
 
 import (
-	"net"
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -9,13 +9,13 @@ import (
 func TestAssociationRegistryReusesAndResolvesPeer(t *testing.T) {
 	registry := NewAssociationRegistry(8)
 	now := time.Now()
-	peer := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 12345}
+	peer := netip.MustParseAddrPort("127.0.0.1:12345")
 
 	first, err := registry.Resolve(peer, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := registry.Resolve(peer, now.Add(time.Second))
+	second, err := registry.Resolve(netip.MustParseAddrPort("[::ffff:127.0.0.1]:12345"), now.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,24 +23,27 @@ func TestAssociationRegistryReusesAndResolvesPeer(t *testing.T) {
 		t.Fatalf("association IDs = %d/%d, want one non-zero ID", first, second)
 	}
 	resolved, ok := registry.Peer(first, now.Add(2*time.Second))
-	if !ok || resolved.String() != peer.String() {
+	if !ok || resolved != peer {
 		t.Fatalf("Peer(%d) = %v/%v, want %s", first, resolved, ok, peer)
 	}
-	resolved.Port = 1
-	again, _ := registry.Peer(first, now.Add(3*time.Second))
-	if again.Port != peer.Port {
-		t.Fatal("Peer returned internal address storage instead of a copy")
+	ipv6 := netip.MustParseAddrPort("[fe80::1%test]:12345")
+	other, err := registry.Resolve(ipv6, now)
+	if err != nil || other == first {
+		t.Fatalf("IPv6 association = %d, err=%v", other, err)
+	}
+	if got, ok := registry.Peer(other, now); !ok || got != ipv6 {
+		t.Fatalf("IPv6 peer = %v, ok=%v", got, ok)
 	}
 }
 
 func TestAssociationRegistryExpiresAndDeletes(t *testing.T) {
 	registry := NewAssociationRegistry(8)
 	now := time.Now()
-	oldID, err := registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1001}, now)
+	oldID, err := registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1001"), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newID, err := registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1002}, now.Add(time.Minute))
+	newID, err := registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1002"), now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,11 +64,11 @@ func TestAssociationRegistryExpiresAndDeletes(t *testing.T) {
 func TestAssociationRegistryEnforcesLimitAndProtectsActiveEntries(t *testing.T) {
 	registry := NewAssociationRegistry(1)
 	now := time.Now()
-	id, err := registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1001}, now)
+	id, err := registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1001"), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1002}, now); err != ErrAssociationLimit {
+	if _, err := registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1002"), now); err != ErrAssociationLimit {
 		t.Fatalf("Resolve() error = %v, want ErrAssociationLimit", err)
 	}
 	if registry.DeleteIfLastSeenBefore(id, now.Add(-time.Second)) {

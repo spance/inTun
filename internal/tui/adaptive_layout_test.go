@@ -9,6 +9,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/tunnels"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -28,7 +31,7 @@ func TestAdaptiveTunnelEndpointsAndMetrics(t *testing.T) {
 		UploadSpeed: 35000, DownloadSpeed: 74000, UploadBytes: 2 << 20, DownloadBytes: 6 << 20,
 		Forward: session.ForwardSpec{Type: session.Remote, Protocol: session.UDP, LocalAddr: "[2001:db8:123:456::1]:65432", RemoteAddr: "example-gateway.localhost:54321"}}
 	list := &listControlsStub{items: []tunnel.Snapshot{item}}
-	m.list.controls = list
+	m.list = tunnels.New(list)
 	for _, width := range []int{32, 36, 40, 48, 52, 56, 64, 66, 80, 87, 88, 90, 110, 164} {
 		m.resize(width, 13)
 		content := checkedPage(t, m)
@@ -68,13 +71,13 @@ func TestAdaptiveTunnelEndpointsAndMetrics(t *testing.T) {
 func TestFileGridAnchorsMissingMetadata(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.resize(161, 12)
-	m.files.panels[local] = filePanel{dir: "/tmp/source", files: []sftp.FileEntry{
+	m.files.Panels[browser.Local] = browser.Panel{Dir: "/tmp/source", Entries: []sftp.FileEntry{
 		{Name: "report.csv", Mode: 0600, Size: 2048, ModTime: time.Date(2026, 5, 2, 10, 12, 0, 0, time.UTC)},
 		{Name: "notes.md", Size: 2048},
-	}, cursor: selection{index: 1}}
-	m.files.panels[remote].dir = "/var/downloads"
+	}, Cursor: components.Selection{Index: 1}}
+	m.files.Panels[browser.Remote].Dir = "/var/downloads"
 	page := checkedPage(t, m)
 	lines := strings.Split(page, "\n")
 	col := func(name string) int {
@@ -99,18 +102,25 @@ func TestCompactTableKeepsSelectionAndUsesVisiblePageSize(t *testing.T) {
 			Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "127.0.0.1:8181", RemoteAddr: "127.0.0.1:80"},
 		}
 	}
-	m.list.controls = controls
+	m.list = tunnels.New(controls)
 	for _, width := range []int{32, 45, 53, 54, 60, 83, 84, 98, 130, 164} {
 		m.resize(width, 14)
 		m = updateModel(m, keyTab())
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyDown, IsRepeat: true}))
-		if m.list.selected != 1 {
+		if m.list.Index() != 1 {
 			t.Fatal("held arrow key did not navigate")
 		}
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
 		m = updateModel(m, keyPgDown())
-		if m.list.selected != newTunnelGrid(width).pageSize(12) {
+		rowHeight := 1
+		if width < 84 {
+			rowHeight = 2
+		}
+		if width < 54 {
+			rowHeight = 3
+		}
+		if m.list.Index() != 10/rowHeight {
 			t.Fatal("wrong page size")
 		}
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
@@ -139,7 +149,7 @@ func TestShortDialogsAndHelpKeepActionsVisible(t *testing.T) {
 		t.Fatal(body)
 	}
 	m = updateModel(m, keyEsc())
-	m.setStatusConfirm("Download complete\n" + strings.Repeat("line\n", 12) + "DESTINATION: /target/end.txt")
+	m.setStatusConfirm("Download complete\n"+strings.Repeat("line\n", 12), components.ModalField{Label: "DESTINATION", Value: "/target/end.txt"})
 	if body := checkedPage(t, m); !strings.Contains(body, "OK") || !strings.Contains(body, "Notice") {
 		t.Fatal(body)
 	}
@@ -158,7 +168,7 @@ func TestHostFingerprintIsNotEllipsized(t *testing.T) {
 	defer m.Close()
 	m.resize(80, 24)
 	fingerprint := "SHA256:" + strings.Repeat("a", 43)
-	m.auth.current = &session.AuthRequest{Type: session.AuthRequestHostKey, Host: "example.com:22", Fingerprint: fingerprint}
+	m.auth.Show(t.Context(), session.AuthRequest{Type: session.AuthRequestHostKey, Host: "example.com:22", Fingerprint: fingerprint, Response: make(chan session.AuthResponse, 1)})
 	if body := checkedPage(t, m); !strings.Contains(body, fingerprint) {
 		t.Fatal(body)
 	}
@@ -190,12 +200,12 @@ func TestHiddenDialogRejectsBlindConfirmation(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
 	response := make(chan session.AuthResponse, 1)
-	m.auth.current = &session.AuthRequest{Type: session.AuthRequestHostKey, Host: "example.com:22", Response: response}
+	m.auth.Show(t.Context(), session.AuthRequest{Type: session.AuthRequestHostKey, Host: "example.com:22", Response: response})
 	for _, size := range [][2]int{{2, 1}, {28, 8}, {120, 6}} {
 		m.resize(size[0], size[1])
 		checkedPage(t, m)
 		m = updateModel(m, keyEnter())
-		if len(response) > 0 || m.auth.current == nil {
+		if len(response) > 0 || !m.auth.Active() {
 			t.Fatal("invisible host key was approved")
 		}
 	}

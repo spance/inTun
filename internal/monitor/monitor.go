@@ -8,10 +8,12 @@ import (
 
 const defaultMonitorInterval = time.Second
 
+// Sampler reads cached counters; it must not block waiting for a network probe.
 type Sampler interface {
 	Sample(time.Time)
 }
 
+// Monitor drives a single sampling loop; it cannot be restarted after Stop.
 type Monitor struct {
 	manager   Sampler
 	interval  time.Duration
@@ -21,6 +23,7 @@ type Monitor struct {
 	startOnce sync.Once
 }
 
+// NewMonitor defaults to a one-second interval when interval is nonpositive.
 func NewMonitor(manager Sampler, interval time.Duration) *Monitor {
 	if interval <= 0 {
 		interval = defaultMonitorInterval
@@ -34,6 +37,7 @@ func NewMonitor(manager Sampler, interval time.Duration) *Monitor {
 	}
 }
 
+// Start launches the loop once. Complete Start before calling Stop.
 func (m *Monitor) Start() {
 	m.startOnce.Do(func() {
 		m.wg.Add(1)
@@ -41,6 +45,7 @@ func (m *Monitor) Start() {
 	})
 }
 
+// Stop cancels the loop and waits for the active sample to finish.
 func (m *Monitor) Stop() {
 	m.cancel()
 	m.wg.Wait()

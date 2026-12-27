@@ -8,6 +8,7 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
+// Status describes the lifecycle of a single forwarding run.
 type Status int
 
 const (
@@ -17,6 +18,7 @@ const (
 	StatusError
 )
 
+// String returns the status label used in the tunnel list.
 func (s Status) String() string {
 	switch s {
 	case StatusStopped:
@@ -32,6 +34,8 @@ func (s Status) String() string {
 	}
 }
 
+// Snapshot is a point-in-time view of an endpoint, its forward and cumulative
+// counters.
 type Snapshot struct {
 	ID            int
 	Name          string
@@ -49,6 +53,7 @@ type Snapshot struct {
 	LatencyKnown  bool
 }
 
+// Tunnel owns private mutable state. Use Snapshot for a consistent multi-field read.
 type Tunnel struct {
 	id           int
 	name         string
@@ -70,12 +75,14 @@ type Tunnel struct {
 	mu         sync.RWMutex
 }
 
+// ID stays stable across restarts and is never reused by the same manager.
 func (t *Tunnel) ID() int {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.id
 }
 
+// SSHConfig returns an independent copy or an empty profile if absent.
 func (t *Tunnel) SSHConfig() *session.SSHConfig {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -86,12 +93,15 @@ func (t *Tunnel) SSHConfig() *session.SSHConfig {
 	return &copy
 }
 
+// ForwardSpec returns the immutable mapping shared across restarts.
 func (t *Tunnel) ForwardSpec() session.ForwardSpec {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.forward
 }
 
+// Snapshot is a point-in-time view of an endpoint, its forward and cumulative
+// counters.
 func (t *Tunnel) Snapshot() Snapshot {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

@@ -10,8 +10,11 @@ import (
 	"path/filepath"
 )
 
+// ErrSyncConfirmationRequired rejects an unapproved directory transfer.
 var ErrSyncConfirmationRequired = errors.New("directory sync was not confirmed")
 
+// Execute applies only this client's planned paths. Progress is synchronous and must
+// not reenter the client. On failure the report includes files already committed.
 func (s *Client) Execute(ctx context.Context, plan SyncPlan, progress func(done, total int64, file string)) (TransferReport, error) {
 	if err := checkCanceled(ctx); err != nil {
 		return TransferReport{}, err

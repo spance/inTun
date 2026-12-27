@@ -7,6 +7,8 @@ import (
 	"os"
 )
 
+// RenameLocalNoReplace moves a local entry without granting permission to replace
+// another.
 func RenameLocalNoReplace(source, target string) error {
 	if _, err := os.Lstat(target); err == nil {
 		return fmt.Errorf("destination already exists")

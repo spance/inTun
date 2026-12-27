@@ -11,6 +11,8 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/theme"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -27,9 +29,9 @@ func TestFormatBytes(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got := formatBytes(tt.bytes)
+		got := components.FormatBytes(tt.bytes)
 		if diff := cmp.Diff(got, tt.want); diff != "" {
-			t.Errorf("formatBytes(%d) mismatch (-want +got):\n%s", tt.bytes, diff)
+			t.Errorf("components.FormatBytes(%d) mismatch (-want +got):\n%s", tt.bytes, diff)
 		}
 	}
 }
@@ -45,7 +47,7 @@ func TestFormatTransferSpeed(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := formatTransferSpeed(tt.bytesPerSec); got != tt.want {
+		if got := components.FormatTransferSpeed(tt.bytesPerSec); got != tt.want {
 			t.Fatalf("formatTransferSpeed(%d) = %q, want %q", tt.bytesPerSec, got, tt.want)
 		}
 	}
@@ -63,7 +65,7 @@ func TestTruncate(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got := truncate(tt.input, tt.max)
+		got := components.Truncate(tt.input, tt.max)
 		if got != tt.want {
 			t.Errorf("truncate(%q, %d) = %q, want %q", tt.input, tt.max, got, tt.want)
 		}
@@ -79,7 +81,7 @@ func TestTruncateMiddleKeepsTailWithinBudget(t *testing.T) {
 		{"目录/内部/测试报告.txt", ".txt"},
 	} {
 		for width := 11; width <= lipgloss.Width(tc.text); width++ {
-			got := truncateMiddle(tc.text, width)
+			got := components.TruncateMiddle(tc.text, width)
 			if !strings.HasSuffix(got, tc.tail) || lipgloss.Width(got) > width {
 				t.Errorf("truncateMiddle(%q, %d) = %q", tc.text, width, got)
 			}
@@ -110,7 +112,7 @@ func newTestModelWithTunnelSpec(name string, spec session.ForwardSpec, conn *tes
 	m.width, m.height = 120, 30
 
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.CreateWithProtocol(name, cfg, spec.Type, spec.Protocol, spec.LocalAddr, spec.RemoteAddr)
+	m.manager.Create(tunnel.CreateRequest{Name: name, Profile: cfg, Forward: spec})
 
 	return m
 }
@@ -125,6 +127,21 @@ func TestViewContainsTitle(t *testing.T) {
 	}
 	if !strings.Contains(clean, "v1.0.0") {
 		t.Error("View output should contain version")
+	}
+}
+
+func TestTopBarAnchorsModeAfterTitleAndVersion(t *testing.T) {
+	for _, mode := range []string{"TUNNELS", "SFTP", "HOSTS", "CONNECT", "TYPES", "PORT"} {
+		for _, width := range []int{32, 47, 48, 64, 80, 164} {
+			title := "inTun  user@" + strings.Repeat("服务器", 10) + ":2222"
+			bar := stripANSI(renderTopBar(width, title, mode, "v2.0.0-rc.1"))
+			if lipgloss.Width(bar) != width || !strings.HasSuffix(bar, "── "+mode+" ") {
+				t.Fatalf("mode not anchored at %d: %q", width, bar)
+			}
+			if width >= 48 && !strings.Contains(bar, " v2.0.0-rc.1 ─") {
+				t.Fatalf("missing version tag before divider: %q", bar)
+			}
+		}
 	}
 }
 
@@ -174,15 +191,15 @@ func TestANSIStylesPresent(t *testing.T) {
 	m := newTestModelWithTunnel()
 	output := m.View().Content
 
-	hasStyling := ansiRegex.MatchString(output) || strings.Contains(output, "Running")
-	if !hasStyling {
-		t.Error("View output should contain visual styling indicators")
+	title := theme.TitleStyle.Render("inTun  Interactive SSH Tunnel")
+	if !ansiRegex.MatchString(title) || !strings.HasPrefix(output, title) {
+		t.Error("title must carry the configured ANSI style")
 	}
 }
 
 func TestViewStatusMessage(t *testing.T) {
 	m := newTestModelWithTunnel()
-	m.statusMsg = "Tunnel must be running"
+	m.notice.Message = "Tunnel must be running"
 	m.statusTicks = 3
 	output := m.View().Content
 	clean := stripANSI(output)

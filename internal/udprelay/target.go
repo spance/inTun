@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// TargetRelay maintains an independent connected socket per association.
 type TargetRelay struct {
 	transport FrameTransport
 	target    *net.UDPAddr
@@ -24,6 +25,7 @@ type targetAssociation struct {
 	lastSeen time.Time
 }
 
+// NewTargetRelay resolves the fixed target before starting the receive loop.
 func NewTargetRelay(transport FrameTransport, target string, options RelayOptions, hooks TargetHooks) (*TargetRelay, error) {
 	targetAddr, err := net.ResolveUDPAddr("udp", target)
 	if err != nil {
@@ -38,6 +40,8 @@ func NewTargetRelay(transport FrameTransport, target string, options RelayOption
 	}, nil
 }
 
+// Serve runs until cancellation or stream termination. Use a new relay for each
+// session.
 func (r *TargetRelay) Serve(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

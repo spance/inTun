@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/spance/intun/internal/testutil"
 )
 
 func TestParseSSHConfig(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := testutil.Home(t)
 	sshDir := filepath.Join(tmpDir, ".ssh")
 	if err := os.Mkdir(sshDir, 0755); err != nil {
 		t.Fatalf("failed to create .ssh dir: %v", err)
@@ -55,10 +56,6 @@ Host single-label
 		t.Fatalf("failed to write config: %v", err)
 	}
 
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", origHome)
-
 	hosts, err := ParseSSHConfig()
 	if err != nil {
 		t.Fatalf("ParseSSHConfig failed: %v", err)
@@ -88,18 +85,23 @@ Host single-label
 		if i >= len(want) {
 			break
 		}
-		if diff := cmp.Diff(h, want[i]); diff != "" {
+		if diff := cmp.Diff(want[i], h); diff != "" {
 			t.Errorf("host[%d] mismatch (-want +got):\n%s", i, diff)
 		}
 	}
 }
 
-func TestParseSSHConfigNoFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", origHome)
+func TestInlineCommentsRespectQuotedPaths(t *testing.T) {
+	for _, path := range []string{`"keys/a#b"`, `'keys/a#b'`} {
+		line := "IdentityFile " + path
+		if got := stripInlineComment("  " + line + "  # note"); got != line {
+			t.Fatalf("quoted value truncated: %q", got)
+		}
+	}
+}
 
+func TestParseSSHConfigNoFile(t *testing.T) {
+	testutil.Home(t)
 	_, err := ParseSSHConfig()
 	if err == nil {
 		t.Error("expected error when config file doesn't exist")
@@ -107,11 +109,7 @@ func TestParseSSHConfigNoFile(t *testing.T) {
 }
 
 func TestGetSSHConfigPath(t *testing.T) {
-	tmpDir := t.TempDir()
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", origHome)
-
+	tmpDir := testutil.Home(t)
 	path := GetSSHConfigPath()
 	want := filepath.Join(tmpDir, ".ssh", "config")
 	if path != want {
@@ -120,19 +118,19 @@ func TestGetSSHConfigPath(t *testing.T) {
 }
 
 func TestHostDefaults(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := testutil.Home(t)
 	sshDir := filepath.Join(tmpDir, ".ssh")
-	os.Mkdir(sshDir, 0755)
+	if err := os.Mkdir(sshDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	configContent := `Host no-port-no-user
     HostName example.com
 `
 	configPath := filepath.Join(sshDir, "config")
-	os.WriteFile(configPath, []byte(configContent), 0644)
-
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", origHome)
+	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	hosts, err := ParseSSHConfig()
 	if err != nil {
@@ -160,7 +158,7 @@ func TestHostDefaults(t *testing.T) {
 }
 
 func TestParseSSHConfigResolvesIncludesPatternsAndMultipleAliases(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := testutil.Home(t)
 	sshDir := filepath.Join(tmpDir, ".ssh")
 	if err := os.Mkdir(sshDir, 0755); err != nil {
 		t.Fatal(err)
@@ -174,7 +172,7 @@ Host included
 		t.Fatal(err)
 	}
 	configContent := `
-Include ` + includedPath + `
+Include ` + filepath.ToSlash(includedPath) + `
 
 Host alpha beta
     #!! GroupLabels production database
@@ -193,7 +191,6 @@ Host *
 		t.Fatal(err)
 	}
 
-	t.Setenv("HOME", tmpDir)
 	hosts, err := ParseSSHConfig()
 	if err != nil {
 		t.Fatal(err)

@@ -10,12 +10,16 @@ import (
 	"github.com/spance/intun/internal/session"
 )
 
+// SSHExecutor creates a separate SSH client chain for each forward.
 type SSHExecutor struct{}
 
+// NewExecutor returns a transport that does not depend on an external ssh executable.
 func NewExecutor() session.Executor {
 	return &SSHExecutor{}
 }
 
+// Connect returns before dialing finishes. Observe the handle for failure or
+// readiness.
 func (e *SSHExecutor) Connect(authCtx *session.AuthContext, cfg *session.SSHConfig, spec session.ForwardSpec) (session.Connection, error) {
 	conn := newSSHConnection(authCtx.Context())
 	go e.connect(conn, authCtx.WithContext(conn.ctx), cfg, spec)

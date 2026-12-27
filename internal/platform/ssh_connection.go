@@ -12,6 +12,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// SSHConnection owns the complete transport chain for a single run. The mutex
+// protects client, observer and forward ownership, not network operations.
 type SSHConnection struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -61,6 +63,7 @@ func (c *SSHConnection) activeClient() *ssh.Client {
 	return c.client
 }
 
+// Stop detaches resources once and closes transports before remote listeners.
 func (c *SSHConnection) Stop() error {
 	var err error
 	c.stopOnce.Do(func() {
@@ -87,10 +90,12 @@ func (c *SSHConnection) Stop() error {
 	return err
 }
 
+// GetStats reads payload byte totals, excluding SSH and UDP framing overhead.
 func (c *SSHConnection) GetStats() (int64, int64) {
 	return c.totalUpload.Load(), c.totalDownload.Load()
 }
 
+// Observe installs a single subscriber and replays existing state outside the lock.
 func (c *SSHConnection) Observe(notify func(session.State)) {
 	c.mu.Lock()
 	if !c.exited {

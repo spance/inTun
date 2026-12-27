@@ -4,74 +4,19 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/tui/components"
 )
 
-func (a authModel) view(width int) ModalView {
-	current := a.current
-	if current == nil {
-		return ModalView{}
-	}
-
-	if current.Type == session.AuthRequestHostKey {
-		body := []string{"Unknown host key"}
-		if pending := len(a.inbox); pending > 0 {
-			body = append(body, fmt.Sprintf("%d more auth request(s) queued", pending))
-		}
-		return renderModalSpec(width, ModalSpec{
-			Title:    "Auth Required",
-			Severity: ModalDanger,
-			Body:     body,
-			Fields: []ModalField{
-				{Label: "Host", Value: current.Host},
-				{Label: "Fingerprint", Value: current.Fingerprint},
-			},
-			Actions: []ModalAction{
-				{Key: "A", Label: "Accept"},
-				{Key: "R", Label: "Reject"},
-			},
-			Width: 76,
-		})
-	}
-
-	attempt := current.RetryCount + 1
-	mask := strings.Repeat("*", len([]rune(a.input)))
-	promptLabel := "Password required"
-	if current.Type == session.AuthRequestPassphrase {
-		promptLabel = "Private key passphrase required"
-	} else if current.Question != "" {
-		promptLabel = safeInline(current.Question)
-	}
-	body := []string{fmt.Sprintf("%s  attempt %d/3", promptLabel, attempt)}
-	if pending := len(a.inbox); pending > 0 {
-		body = append(body, fmt.Sprintf("%d more auth request(s) queued", pending))
-	}
-	return renderModalSpec(width, ModalSpec{
-		Title:    "Auth Required",
-		Severity: ModalDanger,
-		Body:     body,
-		Fields: []ModalField{
-			{Label: "Host", Value: current.Host},
-			{Label: "Secret", Value: "[" + mask + "]"},
-		},
-		Actions: []ModalAction{
-			{Key: "Enter", Label: "Submit"},
-			{Key: "Esc", Label: "Cancel"},
-		},
-		Width: min(64, width-8),
-	})
-}
-
-func (m Model) renderQuitConfirmModal(width int) ModalView {
-	liveCount := m.list.frame().liveCount()
-	return renderModalSpec(width, ModalSpec{
+func (m Model) renderQuitConfirmModal(width int) components.ModalView {
+	liveCount := m.list.Frame().LiveCount()
+	return components.RenderModalSpec(width, components.ModalSpec{
 		Title:    "Confirm Exit",
-		Severity: ModalWarning,
+		Severity: components.ModalWarning,
 		Body: []string{
 			"Active tunnels are still running",
 			fmt.Sprintf("%d live tunnel(s) will be closed when inTun exits.", liveCount),
 		},
-		Actions: []ModalAction{
+		Actions: []components.ModalAction{
 			{Key: "Enter/Y/Q", Label: "Exit"},
 			{Key: "Esc/N", Label: "Cancel"},
 		},
@@ -79,22 +24,22 @@ func (m Model) renderQuitConfirmModal(width int) ModalView {
 	})
 }
 
-func (m Model) renderStatusOverlay(width int) ModalView {
-	if m.inputLayer() == approvalLayer && m.screen == ScreenSFTP {
+func (m Model) renderStatusOverlay(width int) components.ModalView {
+	if m.inputLayer() == approvalLayer && m.screen == components.ScreenSFTP {
 		return m.filePage().confirmation(width)
 	}
-	if m.statusMsg == "" {
-		return ModalView{}
+	if m.notice.Message == "" {
+		return components.ModalView{}
 	}
-	body, fields := modalMessageParts(m.statusMsg)
-	var actions []ModalAction
-	if m.statusConfirm {
-		actions = []ModalAction{{Key: "Enter/Esc", Label: "OK"}}
+	body := strings.Split(m.notice.Message, "\n")
+	var actions []components.ModalAction
+	if m.notice.RequireAck {
+		actions = []components.ModalAction{{Key: "Enter/Esc", Label: "OK"}}
 	}
-	return renderModalSpec(width, ModalSpec{
+	return components.RenderModalSpec(width, components.ModalSpec{
 		Title:   "Notice",
 		Body:    body,
-		Fields:  fields,
+		Fields:  m.notice.Fields,
 		Actions: actions,
 	})
 }

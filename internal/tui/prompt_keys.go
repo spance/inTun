@@ -16,9 +16,8 @@ func (m *Model) handleQuitConfirmKeys(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) handleStatusConfirmKeys(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
 	case "enter", "esc", "o", "q":
-		m.statusMsg = ""
+		m.notice = Notice{}
 		m.statusTicks = 0
-		m.statusConfirm = false
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ const (
 	sshKeepaliveTimeout  = 5 * time.Second
 )
 
+// Latency reads the last cached keepalive round trip without sending a probe.
 func (c *SSHConnection) Latency() time.Duration {
 	return time.Duration(c.latency.Load())
 }

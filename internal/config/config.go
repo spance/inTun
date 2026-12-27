@@ -14,6 +14,7 @@ import (
 
 const maxIncludeDepth = 8
 
+// Host holds one resolved alias, its labels and ordered jump chain.
 type Host struct {
 	Name           string
 	Hostname       string
@@ -36,6 +37,7 @@ type hostIndex struct {
 	home   string
 }
 
+// ParseSSHConfig discovers hosts in file order and applies inherited SSH options.
 func ParseSSHConfig() ([]Host, error) {
 	configPath := GetSSHConfigPath()
 	file, err := os.Open(configPath)
@@ -334,7 +336,7 @@ func stripInlineComment(line string) string {
 }
 
 func currentUsername() string {
-	if current, err := user.Current(); err == nil {
+	if current, err := user.Current(); err == nil && current.Username != "" {
 		return current.Username
 	}
 	if username := os.Getenv("USER"); username != "" {
@@ -343,6 +345,7 @@ func currentUsername() string {
 	return os.Getenv("LOGNAME")
 }
 
+// GetSSHConfigPath returns the per-user OpenSSH configuration path.
 func GetSSHConfigPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".ssh", "config")

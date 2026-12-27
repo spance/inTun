@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -86,16 +87,16 @@ func (p filePage) opened(msg sftpOpenResultMsg) (bool, tea.Cmd) {
 		}
 		return false, closeFileClient(msg.Client)
 	}
-	p.statusMsg, p.statusTicks = "", 0
+	p.notice.Message, p.statusTicks = "", 0
 	if msg.err != nil {
 		p.err = msg.err
 		return false, closeFileClient(msg.Client)
 	}
 	p.err = nil
 	p.client, p.tunnelID, p.hostLabel = msg.Client, msg.tunnelID, msg.hostLabel
-	p.focus = local
-	p.panels[local] = filePanel{dir: msg.LocalDir, files: msg.LocalFiles}
-	p.panels[remote] = filePanel{dir: msg.RemoteDir, files: msg.RemoteFiles}
+	p.Focus = browser.Local
+	p.Panels[browser.Local] = browser.Panel{Dir: msg.LocalDir, Entries: msg.LocalFiles}
+	p.Panels[browser.Remote] = browser.Panel{Dir: msg.RemoteDir, Entries: msg.RemoteFiles}
 	return true, nil
 }
 
@@ -104,7 +105,7 @@ func (p filePage) cancelOpen() {
 		return
 	}
 	p.operation.stop()
-	p.statusMsg, p.statusTicks = "", 0
+	p.notice.Message, p.statusTicks = "", 0
 }
 
 func (b *fileBrowser) detach() *sftp.Client {
@@ -123,5 +124,5 @@ func closeFileClient(client *sftp.Client) tea.Cmd {
 	if client == nil {
 		return nil
 	}
-	return func() tea.Msg { _ = client.Close(); return nil }
+	return func() tea.Msg { _ = client.CloseAfterCancel(); return nil }
 }

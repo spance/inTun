@@ -7,15 +7,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/theme"
 )
 
 type fileBrowser struct {
-	client       *sftp.Client
-	tunnelID     int
-	hostLabel    string
-	panels       [2]filePanel
-	focus        fileSide
-	drawer       fileDrawer
+	client    *sftp.Client
+	tunnelID  int
+	hostLabel string
+	browser.Model
 	pending      *sftp.SyncPlan
 	operation    fileJob
 	loadingLabel string
@@ -32,24 +33,10 @@ type fileTransfer struct {
 	previous  int64
 }
 
-type drawerKind int
-
-const (
-	_ drawerKind = iota
-	renameDrawer
-	previewDrawer
-)
-
-type fileDrawer struct {
-	kind   drawerKind
-	text   string
-	offset int
-}
-
 func newFileBrowser() fileBrowser {
 	return fileBrowser{spinner: spinner.New(
 		spinner.WithSpinner(spinner.MiniDot),
-		spinner.WithStyle(lipgloss.NewStyle().Foreground(colorAccent)),
+		spinner.WithStyle(lipgloss.NewStyle().Foreground(theme.ColorAccent)),
 	)}
 }
 
@@ -67,7 +54,10 @@ func (m *Model) filePage() filePage {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return filePage{fileBrowser: &m.files, noticeState: &m.noticeState, ctx: ctx, width: renderWidth(m.width), height: renderHeight(m.height)}
+	return filePage{
+		fileBrowser: &m.files, noticeState: &m.noticeState, ctx: ctx,
+		width: components.RenderWidth(m.width), height: components.RenderHeight(m.height),
+	}
 }
 
 func (p filePage) update(msg tea.Msg) tea.Cmd {
@@ -92,7 +82,7 @@ func (p filePage) update(msg tea.Msg) tea.Cmd {
 		p.needsRefresh = false
 		cmd = p.refresh()
 	}
-	p.fitPanels()
+	p.frame().Fit()
 	return cmd
 }
 
@@ -120,9 +110,34 @@ func (p filePage) spin(msg spinner.TickMsg, visible bool) tea.Cmd {
 	return cmd
 }
 
-func (p filePage) confirmation(width int) ModalView {
+func (p filePage) confirmation(width int) components.ModalView {
 	if p.pending == nil {
-		return ModalView{}
+		return components.ModalView{}
 	}
-	return renderModalSpec(width, syncConfirmation(p.pending.Summary()))
+	return components.RenderModalSpec(width, syncConfirmation(p.pending.Summary()))
+}
+
+func (p filePage) frame() browser.Frame {
+	f := browser.Frame{
+		Model: &p.Model, Width: p.width, Height: p.height,
+		Transferring: p.transfer.active, Progress: p.transfer.progress, Direction: p.transfer.direction,
+	}
+	if p.operation.active {
+		f.Loading = true
+		f.Label, f.Spinner = p.loadingLabel, p.spinner.View()
+	}
+	return f
+}
+
+func (p filePage) selectedEntry() (sftp.FileEntry, bool) {
+	entry, ok := p.ActivePanel().Selected()
+	if !ok {
+		p.setStatusMsg("No file selected")
+		return sftp.FileEntry{}, false
+	}
+	if !sftp.ValidEntryName(entry.Name) {
+		p.setStatusMsg("Invalid file name")
+		return sftp.FileEntry{}, false
+	}
+	return entry, true
 }

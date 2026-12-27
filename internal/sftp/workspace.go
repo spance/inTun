@@ -7,10 +7,13 @@ import (
 	"os"
 )
 
+// Provider opens independently owned subsystems on an existing connection.
 type Provider interface {
 	NewSFTPClient() (RemoteFS, error)
 }
 
+// Workspace transfers the initialized client and both initial directory listings to
+// the browser.
 type Workspace struct {
 	Client                  *Client
 	LocalDir, RemoteDir     string

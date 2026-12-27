@@ -6,6 +6,7 @@ import (
 
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/tui/components"
 )
 
 func TestModelPortInput(t *testing.T) {
@@ -23,13 +24,13 @@ func TestModelPortInput(t *testing.T) {
 	m = updateModel(m, keyMsg("8"))
 	m = updateModel(m, keyMsg("0"))
 
-	if m.create.form.input != "8080" {
-		t.Errorf("portInput = %q, want %q", m.create.form.input, "8080")
+	if m.create.Input() != "8080" {
+		t.Errorf("portInput = %q, want %q", m.create.Input(), "8080")
 	}
 
 	m = updateModel(m, keyBackspace())
-	if m.create.form.input != "808" {
-		t.Errorf("after backspace, portInput = %q, want %q", m.create.form.input, "808")
+	if m.create.Input() != "808" {
+		t.Errorf("after backspace, portInput = %q, want %q", m.create.Input(), "808")
 	}
 }
 
@@ -44,14 +45,14 @@ func TestModelPortInputPasteAddress(t *testing.T) {
 	m = updateModel(m, keyEnter())
 
 	m = updateModel(m, keyMsg("127.0.0.1:5555"))
-	if m.create.form.input != "127.0.0.1:5555" {
-		t.Fatalf("local listen paste portInput = %q, want %q", m.create.form.input, "127.0.0.1:5555")
+	if m.create.Input() != "127.0.0.1:5555" {
+		t.Fatalf("local listen paste portInput = %q, want %q", m.create.Input(), "127.0.0.1:5555")
 	}
 
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyMsg("192.0.2.15:5551"))
-	if m.create.form.input != "192.0.2.15:5551" {
-		t.Fatalf("remote target paste portInput = %q, want %q", m.create.form.input, "192.0.2.15:5551")
+	if m.create.Input() != "192.0.2.15:5551" {
+		t.Fatalf("remote target paste portInput = %q, want %q", m.create.Input(), "192.0.2.15:5551")
 	}
 }
 
@@ -70,8 +71,8 @@ func TestModelDynamicPortInputPasteFiltersAddress(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyMsg("127.0.0.1:1080"))
 
-	if m.create.form.input != "1270011080" {
-		t.Fatalf("dynamic paste portInput = %q, want only digits", m.create.form.input)
+	if m.create.Input() != "1270011080" {
+		t.Fatalf("dynamic paste portInput = %q, want only digits", m.create.Input())
 	}
 }
 
@@ -86,7 +87,7 @@ func TestModelRejectsEmptyPortInput(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyEnter())
 
-	if m.screen != ScreenInputPort {
+	if m.screen != components.ScreenInputPort {
 		t.Errorf("screen = %v, want ScreenInputPort", m.screen)
 	}
 	if m.err == nil {
@@ -111,8 +112,8 @@ func TestModelDynamicTunnelPortInput(t *testing.T) {
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.create.form.spec.Type != session.Dynamic {
-		t.Errorf("selectedType = %v, want %v", m.create.form.spec.Type, session.Dynamic)
+	if m.create.Forward().Type != session.Dynamic {
+		t.Errorf("selectedType = %v, want %v", m.create.Forward().Type, session.Dynamic)
 	}
 
 	m = updateModel(m, keyMsg("1"))
@@ -120,8 +121,8 @@ func TestModelDynamicTunnelPortInput(t *testing.T) {
 	m = updateModel(m, keyMsg("8"))
 	m = updateModel(m, keyMsg("0"))
 
-	if m.create.form.input != "1080" {
-		t.Errorf("portInput = %q, want %q", m.create.form.input, "1080")
+	if m.create.Input() != "1080" {
+		t.Errorf("portInput = %q, want %q", m.create.Input(), "1080")
 	}
 }
 
@@ -135,8 +136,8 @@ func TestModelCreatesLocalUDPTunnel(t *testing.T) {
 	m = updateModel(m, keyEnter())
 	m = updateModel(m, keyDown())
 	m = updateModel(m, keyEnter())
-	if m.create.form.spec.Type != session.Local || m.create.form.spec.Protocol != session.UDP {
-		t.Fatalf("selection = %s/%s, want Local/UDP", m.create.form.spec.Type, m.create.form.spec.Protocol)
+	if m.create.Forward().Type != session.Local || m.create.Forward().Protocol != session.UDP {
+		t.Fatalf("selection = %s/%s, want Local/UDP", m.create.Forward().Type, m.create.Forward().Protocol)
 	}
 	m = updateModel(m, keyMsg("5353"))
 	m = updateModel(m, keyEnter())
@@ -164,8 +165,8 @@ func TestModelCreatesRemoteUDPTunnel(t *testing.T) {
 		m = updateModel(m, keyDown())
 	}
 	m = updateModel(m, keyEnter())
-	if m.create.form.spec.Type != session.Remote || m.create.form.spec.Protocol != session.UDP {
-		t.Fatalf("selection = %s/%s, want Remote/UDP", m.create.form.spec.Type, m.create.form.spec.Protocol)
+	if m.create.Forward().Type != session.Remote || m.create.Forward().Protocol != session.UDP {
+		t.Fatalf("selection = %s/%s, want Remote/UDP", m.create.Forward().Type, m.create.Forward().Protocol)
 	}
 	m = updateModel(m, keyMsg("53"))
 	m = updateModel(m, keyEnter())
@@ -199,7 +200,7 @@ func TestModelConfirmsNonLoopbackRemoteUDPBind(t *testing.T) {
 	m = updateModel(m, keyMsg("0.0.0.0:5353"))
 	m = updateModel(m, keyEnter())
 
-	if m.create.form.pending == nil {
+	if !m.create.Confirming() {
 		t.Fatal("non-loopback Remote UDP bind should require confirmation")
 	}
 	if len(m.manager.List()) != 0 {
@@ -210,20 +211,7 @@ func TestModelConfirmsNonLoopbackRemoteUDPBind(t *testing.T) {
 		t.Fatalf("confirmation modal does not show operation direction and endpoints:\n%s", clean)
 	}
 	m = updateModel(m, keyMsg("y"))
-	if m.create.form.pending != nil || m.screen != ScreenMain || len(m.manager.List()) != 1 {
-		t.Fatalf("confirmed Remote UDP creation state = pending:%v screen:%v tunnels:%d", m.create.form.pending != nil, m.screen, len(m.manager.List()))
-	}
-}
-
-func TestRemoteUDPBindConfirmationPolicy(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:5353", "[::1]:5353"} {
-		if remoteUDPBindRequiresConfirmation(addr) {
-			t.Fatalf("loopback bind %q should not require exposure confirmation", addr)
-		}
-	}
-	for _, addr := range []string{"0.0.0.0:5353", "192.0.2.10:5353", "bad-address"} {
-		if !remoteUDPBindRequiresConfirmation(addr) {
-			t.Fatalf("non-loopback bind %q should require exposure confirmation", addr)
-		}
+	if m.create.Confirming() || m.screen != components.ScreenMain || len(m.manager.List()) != 1 {
+		t.Fatalf("confirmed Remote UDP creation state = pending:%v screen:%v tunnels:%d", m.create.Confirming(), m.screen, len(m.manager.List()))
 	}
 }

@@ -30,48 +30,6 @@ func TestViewTunnelList(t *testing.T) {
 	}
 }
 
-func TestTunnelRouteTextExplainsEndpointDirection(t *testing.T) {
-	tests := []struct {
-		name string
-		tun  tunnel.Snapshot
-		want string
-	}{
-		{
-			name: "local forward",
-			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "9090", RemoteAddr: "22"}},
-			want: "127.0.0.1:9090 -> REMOTE 127.0.0.1:22",
-		},
-		{
-			name: "remote forward",
-			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Remote, Protocol: session.TCP, LocalAddr: "127.0.0.1:22", RemoteAddr: "0.0.0.0:9090"}},
-			want: "0.0.0.0:9090 -> LOCAL 127.0.0.1:22",
-		},
-		{
-			name: "dynamic forward",
-			tun:  tunnel.Snapshot{Forward: session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "1080"}},
-			want: "127.0.0.1:1080 -> SOCKS5",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tunnelRouteText(tt.tun); got != tt.want {
-				t.Fatalf("tunnelRouteText() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestRenderTunnelRouteTextHighlightsEndpointLabels(t *testing.T) {
-	rendered := renderTunnelRouteText("127.0.0.1:9090 -> REMOTE 127.0.0.1:22")
-	if !ansiRegex.MatchString(rendered) {
-		t.Fatal("endpoint labels should be highlighted")
-	}
-	if clean := stripANSI(rendered); clean != "127.0.0.1:9090 -> REMOTE 127.0.0.1:22" {
-		t.Fatalf("rendered route changed visible text: %q", clean)
-	}
-}
-
 func TestViewDoesNotPrefixHostPortAddressWithExtraColon(t *testing.T) {
 	m := newTestModelWithTunnelSpec("test-tunnel", session.ForwardSpec{
 		Type: session.Local, Protocol: session.TCP,
@@ -200,18 +158,6 @@ func TestViewConnectionLostShowsDetail(t *testing.T) {
 	}
 }
 
-func TestUDPTypeLabelIncludesProtocol(t *testing.T) {
-	if got := tunnelTypeLabel(session.Local, session.UDP); got != "UDP LOCAL" {
-		t.Fatalf("UDP type label = %q, want UDP LOCAL", got)
-	}
-	if got := tunnelTypeLabel(session.Local, session.TCP); got != "LOCAL" {
-		t.Fatalf("TCP type label = %q, want LOCAL", got)
-	}
-	if got := tunnelTypeLabel(session.Remote, session.UDP); got != "UDP REMOTE" {
-		t.Fatalf("remote UDP type label = %q, want UDP REMOTE", got)
-	}
-}
-
 func TestViewRendersLocalUDPRouteAndRelayHint(t *testing.T) {
 	conn := testutil.NewMockConnection()
 	conn.SetFailure(session.FailureUDPRelay, "executable file not found")
@@ -263,7 +209,7 @@ func TestViewRendersRemoteUDPDirection(t *testing.T) {
 func TestViewDynamicTunnel(t *testing.T) {
 	m := newTestModelWithTunnel()
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("socks-proxy", cfg, session.Dynamic, "1080", "")
+	m.manager.Create(tunnel.CreateRequest{Name: "socks-proxy", Profile: cfg, Forward: session.ForwardSpec{Type: session.Dynamic, LocalAddr: "1080", RemoteAddr: ""}})
 
 	output := m.View().Content
 	clean := stripANSI(output)

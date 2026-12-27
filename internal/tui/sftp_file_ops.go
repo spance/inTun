@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
 )
 
 func (p filePage) previewFile() tea.Cmd {
@@ -17,12 +18,12 @@ func (p filePage) previewFile() tea.Cmd {
 		p.setStatusMsg("Cannot preview a directory")
 		return nil
 	}
-	return p.preview(p.focus, p.focus.child(p.activePanel().dir, entry.Name))
+	return p.preview(p.Focus, p.Focus.Child(p.ActivePanel().Dir, entry.Name))
 }
 
 func (p filePage) confirmRename() tea.Cmd {
-	name := p.drawer.text
-	p.drawer = fileDrawer{}
+	name := p.Drawer.Text
+	p.Drawer = browser.Drawer{}
 	entry, ok := p.selectedEntry()
 	if !ok || name == "" || name == entry.Name {
 		return nil
@@ -31,8 +32,8 @@ func (p filePage) confirmRename() tea.Cmd {
 		p.setStatusMsg(fmt.Sprintf("Rename failed: %v", err))
 		return nil
 	}
-	dir := p.activePanel().dir
-	return p.rename(p.focus, p.focus.child(dir, entry.Name), p.focus.child(dir, name))
+	dir := p.ActivePanel().Dir
+	return p.rename(p.Focus, p.Focus.Child(dir, entry.Name), p.Focus.Child(dir, name))
 }
 
 func validateRenameName(name string) error {

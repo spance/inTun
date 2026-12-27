@@ -3,6 +3,7 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
 )
 
 func (p filePage) startSync(recursive bool) tea.Cmd {
@@ -20,11 +21,11 @@ func (p filePage) startSync(recursive bool) tea.Cmd {
 	}
 	request := sftp.SyncRequest{
 		Direction: sftp.SyncUpload,
-		Source:    local.child(p.panels[local].dir, entry.Name),
-		Target:    remote.child(p.panels[remote].dir, entry.Name),
+		Source:    browser.Local.Child(p.Panels[browser.Local].Dir, entry.Name),
+		Target:    browser.Remote.Child(p.Panels[browser.Remote].Dir, entry.Name),
 		Recursive: recursive,
 	}
-	if p.focus == remote {
+	if p.Focus == browser.Remote {
 		request.Direction = sftp.SyncDownload
 		request.Source, request.Target = request.Target, request.Source
 	}

@@ -11,12 +11,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
 )
 
 func TestSFTPTransferErrorSetsStatus(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.files.transfer.active = true
 	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 100)
 
@@ -25,14 +27,14 @@ func TestSFTPTransferErrorSetsStatus(t *testing.T) {
 	if m.files.transfer.active {
 		t.Fatal("transfer should be marked complete after result")
 	}
-	if m.statusMsg == "" || !strings.Contains(m.statusMsg, "permission denied") {
-		t.Fatalf("statusMsg = %q, want transfer error", m.statusMsg)
+	if m.notice.Message == "" || !strings.Contains(m.notice.Message, "permission denied") {
+		t.Fatalf("statusMsg = %q, want transfer error", m.notice.Message)
 	}
-	if !m.statusConfirm {
+	if !m.notice.RequireAck {
 		t.Fatal("transfer result notice should wait for user confirmation")
 	}
-	if !strings.Contains(m.statusMsg, "FROM:") || !strings.Contains(m.statusMsg, "TO:") {
-		t.Fatalf("statusMsg = %q, want source and target context", m.statusMsg)
+	if len(m.notice.Fields) != 2 || m.notice.Fields[0].Label != "FROM" || m.notice.Fields[1].Label != "TO" {
+		t.Fatalf("statusMsg = %q, want source and target context", m.notice.Message)
 	}
 	if m.files.transfer.progress.Snapshot().Active {
 		t.Fatal("progress should be inactive after result")
@@ -42,7 +44,7 @@ func TestSFTPTransferErrorSetsStatus(t *testing.T) {
 func TestStaleSFTPTransferResultIsIgnored(t *testing.T) {
 	hosts := []config.Host{{Name: "test", Hostname: "example.com", User: "user", Port: "22"}}
 	m := newTestModel(hosts)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.files.transfer.id = 2
 	m.files.transfer.active = true
 	m.files.transfer.progress = sftp.NewProgressInfo("file.txt", 100)
@@ -52,8 +54,8 @@ func TestStaleSFTPTransferResultIsIgnored(t *testing.T) {
 	if !m.files.transfer.active {
 		t.Fatal("stale transfer result should not stop the current transfer")
 	}
-	if m.statusMsg != "" {
-		t.Fatalf("stale transfer result set statusMsg = %q", m.statusMsg)
+	if m.notice.Message != "" {
+		t.Fatalf("stale transfer result set statusMsg = %q", m.notice.Message)
 	}
 }
 
@@ -62,13 +64,14 @@ func TestFormatSFTPTransferMessages(t *testing.T) {
 		err:     fmt.Errorf("copy: %w", context.Canceled),
 		request: sftp.SyncRequest{Direction: sftp.SyncUpload, Source: "/local/file.txt", Target: "/remote/file.txt"},
 	}
-	if got := formatTransferResult(result); got != "SFTP upload cancelled" {
+	if got := transferNotice(result).Message; got != "SFTP upload cancelled" {
 		t.Fatalf("cancel message = %q", got)
 	}
 
 	result.err = nil
-	got := formatTransferResult(result)
-	if !strings.Contains(got, "SFTP upload complete") || !strings.Contains(got, "FROM: /local/file.txt") || !strings.Contains(got, "TO: /remote/file.txt") {
+	n := transferNotice(result)
+	got := n.Message
+	if got != "SFTP upload complete" || len(n.Fields) != 2 || n.Fields[0].Value != result.request.Source || n.Fields[1].Value != result.request.Target {
 		t.Fatalf("success message = %q", got)
 	}
 
@@ -79,7 +82,7 @@ func TestFormatSFTPTransferMessages(t *testing.T) {
 			{Path: "/remote/private", Reason: "permission denied"},
 		},
 	}
-	got = formatTransferResult(result)
+	got = transferNotice(result).Message
 	if !strings.Contains(got, "finished with skips: 0 file(s) copied") || !strings.Contains(got, "Skipped 2 item(s)") || !strings.Contains(got, "/remote/link: symbolic link") {
 		t.Fatalf("success message should include skipped summary: %q", got)
 	}
@@ -97,13 +100,13 @@ func TestValidateSingleSyncSourceRejectsLocalSymlink(t *testing.T) {
 	}
 
 	m := newTestModel(nil)
-	m.files.panels[local].dir = tmpDir
+	m.files.Panels[browser.Local].Dir = tmpDir
 	m.files.client = newSyncClient(t)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: link, Target: "remote/link.txt"})
 	m = runCommandChain(t, m, cmd)
-	if !strings.Contains(m.statusMsg, "symbolic link") {
-		t.Fatalf("statusMsg = %q, want symbolic link skip reason", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "symbolic link") {
+		t.Fatalf("statusMsg = %q, want symbolic link skip reason", m.notice.Message)
 	}
 }
 
@@ -121,20 +124,20 @@ func TestSFTPKeyFlowBlocksActionsDuringTransfer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.fieldName, func(t *testing.T) {
 			m := newTestModel(nil)
-			m.screen = ScreenSFTP
+			m.screen = components.ScreenSFTP
 			m.files.transfer.active = true
-			m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt", Size: 1}}
-			m.files.panels[local].cursor.index = 1
+			m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "file.txt", Size: 1}}
+			m.files.Panels[browser.Local].Cursor.Index = 1
 
 			m = updateModel(m, tt.key)
 
-			if !strings.Contains(m.statusMsg, "Wait for transfer") {
-				t.Fatalf("statusMsg = %q, want transfer guard", m.statusMsg)
+			if !strings.Contains(m.notice.Message, "Wait for transfer") {
+				t.Fatalf("statusMsg = %q, want transfer guard", m.notice.Message)
 			}
-			if m.files.drawer.kind == renameDrawer {
+			if m.files.Drawer.Kind == browser.Rename {
 				t.Fatal("rename mode should not start during transfer")
 			}
-			if m.files.drawer.kind == previewDrawer {
+			if m.files.Drawer.Kind == browser.Preview {
 				t.Fatal("preview should not open during transfer")
 			}
 		})
@@ -143,15 +146,15 @@ func TestSFTPKeyFlowBlocksActionsDuringTransfer(t *testing.T) {
 
 func TestSFTPStartSyncRejectsDirectoryBeforeClientUse(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.files.focus = 0
-	m.files.panels[local].cursor.index = 1
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.screen = components.ScreenSFTP
+	m.files.Focus = 0
+	m.files.Panels[browser.Local].Cursor.Index = 1
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
 	m = updateModel(m, keyMsg("s"))
 
-	if !strings.Contains(m.statusMsg, "Use [r] for directory sync") {
-		t.Fatalf("statusMsg = %q, want directory sync hint", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "Use [r] for directory sync") {
+		t.Fatalf("statusMsg = %q, want directory sync hint", m.notice.Message)
 	}
 	if m.files.transfer.active {
 		t.Fatal("directory selected with file sync should not start transfer")
@@ -160,18 +163,18 @@ func TestSFTPStartSyncRejectsDirectoryBeforeClientUse(t *testing.T) {
 
 func TestSFTPStartSyncRejectsRemoteDirectoryBeforeClientUse(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.files.focus = 1
-	m.files.panels[remote].cursor.index = 1
-	m.files.panels[remote].files = []sftp.FileEntry{{Name: "dir", IsDir: true}}
+	m.screen = components.ScreenSFTP
+	m.files.Focus = 1
+	m.files.Panels[browser.Remote].Cursor.Index = 1
+	m.files.Panels[browser.Remote].Entries = []sftp.FileEntry{{Name: "dir", IsDir: true}}
 
 	cmd := m.filePage().startSync(false)
 
 	if cmd != nil {
 		t.Fatal("directory selected with remote file sync should not return a command")
 	}
-	if !strings.Contains(m.statusMsg, "Use [r] for directory sync") {
-		t.Fatalf("statusMsg = %q, want directory sync hint", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "Use [r] for directory sync") {
+		t.Fatalf("statusMsg = %q, want directory sync hint", m.notice.Message)
 	}
 	if m.files.transfer.active {
 		t.Fatal("remote directory selected with file sync should not start transfer")
@@ -189,8 +192,8 @@ func TestSFTPExecuteRejectsEmptyPlan(t *testing.T) {
 	if m.files.transfer.active {
 		t.Fatal("empty pending sync should not enter transferring state")
 	}
-	if !strings.Contains(m.statusMsg, "No file selected") {
-		t.Fatalf("statusMsg = %q, want no file selected", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "No file selected") {
+		t.Fatalf("statusMsg = %q, want no file selected", m.notice.Message)
 	}
 }
 
@@ -203,48 +206,48 @@ func TestValidateSingleSyncSourceRejectsLocalDirectoryAndMissing(t *testing.T) {
 
 	m := newTestModel(nil)
 	m.files.client = newSyncClient(t)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: filepath.Join(tmpDir, "missing"), Target: "remote/missing"})
 	m = runCommandChain(t, m, cmd)
-	if !strings.Contains(m.statusMsg, "source no longer exists") {
-		t.Fatalf("missing source status=%q, want rejection", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "source no longer exists") {
+		t.Fatalf("missing source status=%q, want rejection", m.notice.Message)
 	}
 
 	cmd = m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: childDir, Target: "remote/child"})
 	m = runCommandChain(t, m, cmd)
-	if !strings.Contains(m.statusMsg, "skipped non-regular file: directory") {
-		t.Fatalf("directory source status=%q, want non-regular rejection", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "skipped non-regular file: directory") {
+		t.Fatalf("directory source status=%q, want non-regular rejection", m.notice.Message)
 	}
 }
 
 func TestSFTPRecursiveConfirmRejectsInvalidSelection(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.files.focus = 0
+	m.screen = components.ScreenSFTP
+	m.files.Focus = 0
 
 	cmd := m.filePage().startSync(true)
 	if cmd != nil {
 		t.Fatal("missing recursive selection should not return a command")
 	}
-	if !strings.Contains(m.statusMsg, "No file selected") {
-		t.Fatalf("statusMsg = %q, want no file selected", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "No file selected") {
+		t.Fatalf("statusMsg = %q, want no file selected", m.notice.Message)
 	}
 
-	m.statusMsg = ""
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "file.txt"}}
-	m.files.panels[local].cursor.index = 1
+	m.notice.Message = ""
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "file.txt"}}
+	m.files.Panels[browser.Local].Cursor.Index = 1
 	cmd = m.filePage().startSync(true)
 	if cmd != nil {
 		t.Fatal("file recursive sync should not return a command")
 	}
-	if !strings.Contains(m.statusMsg, "Use [s] for file sync") {
-		t.Fatalf("statusMsg = %q, want file sync hint", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "Use [s] for file sync") {
+		t.Fatalf("statusMsg = %q, want file sync hint", m.notice.Message)
 	}
 }
 
 func TestSFTPExitDuringTransferCancelsAndLeavesSFTP(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.files.transfer.active = true
 	cancelled := false
 	m.files.transfer.cancel = func() { cancelled = true }
@@ -257,15 +260,15 @@ func TestSFTPExitDuringTransferCancelsAndLeavesSFTP(t *testing.T) {
 	if m.files.transfer.active {
 		t.Fatal("exit should clear transferring state after synchronous cancellation")
 	}
-	if m.screen != ScreenMain {
+	if m.screen != components.ScreenMain {
 		t.Fatal("exit should return to main screen")
 	}
 }
 
 func TestStaleSFTPTransferResultKeepsTickAlive(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
-	m.statusMsg = "visible"
+	m.screen = components.ScreenSFTP
+	m.notice.Message = "visible"
 	m.statusTicks = 1
 	m.files.transfer.id = 2
 	m.files.transfer.active = true
@@ -278,7 +281,7 @@ func TestStaleSFTPTransferResultKeepsTickAlive(t *testing.T) {
 	if !m.files.transfer.active {
 		t.Fatal("stale transfer result should not stop the current transfer")
 	}
-	if m.statusMsg != "" {
+	if m.notice.Message != "" {
 		t.Fatal("tick should continue processing status countdown after stale result")
 	}
 	if cmd == nil {

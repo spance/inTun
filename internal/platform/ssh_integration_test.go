@@ -13,6 +13,7 @@ import (
 
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/testutil"
 )
 
 func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T) {
@@ -22,7 +23,7 @@ func TestSSHExecutorConnectsAndCreatesSFTPClientWithInProcessServer(t *testing.T
 	}
 	server := startTestSSHServer(t, remoteRoot)
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -58,7 +59,7 @@ func TestSSHExecutorLocalForwardWithInProcessServer(t *testing.T) {
 	echoAddr := startEchoServer(t)
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Local, Protocol: session.TCP, LocalAddr: "127.0.0.1:0", RemoteAddr: echoAddr})
 	if err != nil {
@@ -78,7 +79,7 @@ func TestSSHExecutorConnectsThroughProxyJump(t *testing.T) {
 	targetConfig := target.config()
 	targetConfig.ProxyJumps = []session.SSHConfig{*jump.config()}
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	connIface, err := (&SSHExecutor{}).Connect(
 		newIntegrationAuthContext(t),
 		targetConfig,
@@ -103,7 +104,7 @@ func TestSSHExecutorLocalUDPForwardWithInProcessServer(t *testing.T) {
 	echoAddr := startUDPEchoServer(t)
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{
 		Type:       session.Local,
@@ -148,7 +149,7 @@ func TestSSHExecutorRemoteUDPForwardWithInProcessServer(t *testing.T) {
 	echoAddr := startUDPEchoServer(t)
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{
 		Type:       session.Remote,
@@ -217,7 +218,7 @@ func TestSSHExecutorRemoteUDPBindFailureDoesNotBecomeRunning(t *testing.T) {
 	defer occupied.Close()
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	connIface, err := (&SSHExecutor{}).Connect(newIntegrationAuthContext(t), server.config(), session.ForwardSpec{
 		Type:       session.Remote,
 		Protocol:   session.UDP,
@@ -229,7 +230,10 @@ func TestSSHExecutorRemoteUDPBindFailureDoesNotBecomeRunning(t *testing.T) {
 	}
 	conn := connIface.(*SSHConnection)
 	t.Cleanup(func() { _ = conn.Stop() })
-	waitForConnectionError(t, conn, "UDP_RELAY_FAILED")
+	waitForConnectionError(t, conn, string(session.FailureUDPListen))
+	if !strings.Contains(conn.Error(), occupied.LocalAddr().String()) {
+		t.Fatalf("missing remote bind address: %s", conn.Error())
+	}
 	if conn.IsRunning() {
 		t.Fatal("remote UDP bind failure must not become Running")
 	}
@@ -239,7 +243,7 @@ func TestSSHExecutorRemoteForwardWithInProcessServer(t *testing.T) {
 	echoAddr := startEchoServer(t)
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Remote, Protocol: session.TCP, LocalAddr: echoAddr, RemoteAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -265,7 +269,7 @@ func TestSSHExecutorDynamicForwardWithInProcessServer(t *testing.T) {
 	}
 	server := startTestSSHServer(t, t.TempDir())
 
-	t.Setenv("HOME", t.TempDir())
+	testutil.Home(t)
 	authCtx := newIntegrationAuthContext(t)
 	connIface, err := (&SSHExecutor{}).Connect(authCtx, server.config(), session.ForwardSpec{Type: session.Dynamic, Protocol: session.TCP, LocalAddr: "127.0.0.1:0"})
 	if err != nil {

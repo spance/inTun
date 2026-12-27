@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
 )
 
 type sftpPreviewResultMsg struct {
@@ -15,7 +17,7 @@ type sftpPreviewResultMsg struct {
 
 type sftpRenameResultMsg struct {
 	operationID int
-	focus       fileSide
+	focus       browser.Side
 	name        string
 	err         error
 }
@@ -29,12 +31,12 @@ type sftpRefreshResultMsg struct {
 	remoteErr   error
 }
 
-func (m filePage) preview(focus fileSide, path string) tea.Cmd {
+func (m filePage) preview(focus browser.Side, path string) tea.Cmd {
 	operationID, ctx := m.begin("Loading preview")
 	client := m.client
 	return func() tea.Msg {
 		result := sftpPreviewResultMsg{operationID: operationID}
-		if focus == local {
+		if focus == browser.Local {
 			result.content, result.err = sftp.PreviewLocal(ctx, path)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
@@ -50,23 +52,23 @@ func (m filePage) previewed(msg sftpPreviewResultMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.drawer.text = fmt.Sprintf("Error: %v", msg.err)
+		m.Drawer.Text = fmt.Sprintf("Error: %v", msg.err)
 	} else {
-		m.drawer.text = msg.content
+		m.Drawer.Text = msg.content
 	}
-	m.drawer.kind, m.drawer.offset = previewDrawer, 0
+	m.Drawer.Kind, m.Drawer.Offset = browser.Preview, 0
 }
 
-func (m filePage) rename(focus fileSide, oldPath, newPath string) tea.Cmd {
+func (m filePage) rename(focus browser.Side, oldPath, newPath string) tea.Cmd {
 	operationID, ctx := m.begin("Renaming")
 	client := m.client
 	return func() tea.Msg {
-		result := sftpRenameResultMsg{operationID: operationID, focus: focus, name: focus.base(newPath)}
+		result := sftpRenameResultMsg{operationID: operationID, focus: focus, name: focus.Base(newPath)}
 		if err := ctx.Err(); err != nil {
 			result.err = err
 			return result
 		}
-		if focus == local {
+		if focus == browser.Local {
 			result.err = sftp.RenameLocalNoReplace(oldPath, newPath)
 		} else if client == nil {
 			result.err = fmt.Errorf("SFTP client is not connected")
@@ -89,16 +91,16 @@ func (m filePage) renamed(msg sftpRenameResultMsg) tea.Cmd {
 }
 
 func (m filePage) refresh() tea.Cmd {
-	return m.refreshSelecting(m.focus, "")
+	return m.refreshSelecting(m.Focus, "")
 }
 
 // The next listing owns the renamed entry. Keep the old slice immutable
 // while the read is pending, without copying a potentially large directory.
-func (m filePage) refreshSelecting(side fileSide, name string) tea.Cmd {
+func (m filePage) refreshSelecting(side browser.Side, name string) tea.Cmd {
 	operationID, ctx := m.begin("Refreshing")
 	client := m.client
-	localDir := m.panels[local].dir
-	remoteDir := m.panels[remote].dir
+	localDir := m.Panels[browser.Local].Dir
+	remoteDir := m.Panels[browser.Remote].Dir
 	return func() tea.Msg {
 		result := sftpRefreshResultMsg{operationID: operationID}
 		result.selectNames[side] = name
@@ -117,22 +119,19 @@ func (m filePage) refreshed(msg sftpRefreshResultMsg) {
 		return
 	}
 	if msg.localErr == nil {
-		m.panels[local].replaceListing(msg.localFiles, msg.selectNames[local])
+		m.Panels[browser.Local].ReplaceListing(msg.localFiles, msg.selectNames[browser.Local])
 	}
 	if msg.remoteErr == nil {
-		m.panels[remote].replaceListing(msg.remoteFiles, msg.selectNames[remote])
+		m.Panels[browser.Remote].ReplaceListing(msg.remoteFiles, msg.selectNames[browser.Remote])
 	}
 	if msg.localErr != nil || msg.remoteErr != nil {
 		detail := "Refresh failed"
 		if msg.localErr != nil {
-			detail += "\nLocal: " + safeInline(msg.localErr.Error())
+			detail += "\nLocal: " + components.SafeInline(msg.localErr.Error())
 		}
 		if msg.remoteErr != nil {
-			detail += "\nRemote: " + safeInline(msg.remoteErr.Error())
+			detail += "\nRemote: " + components.SafeInline(msg.remoteErr.Error())
 		}
-		if m.statusConfirm {
-			detail = m.statusMsg + "\n" + detail
-		}
-		m.setStatusConfirm(detail)
+		m.appendStatusError(detail)
 	}
 }

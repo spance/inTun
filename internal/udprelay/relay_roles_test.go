@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestPeerRelayExpiresAndHandlesControlFrames(t *testing.T) {
 		},
 	})
 	old := time.Now().Add(-2 * time.Minute)
-	firstID, err := relay.registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1001}, old)
+	firstID, err := relay.registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1001"), old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestPeerRelayExpiresAndHandlesControlFrames(t *testing.T) {
 	if writes := transport.Writes(); len(writes) != 1 || writes[0].Type != FrameClose || writes[0].AssociationID != firstID {
 		t.Fatalf("peer expiry frames = %#v", writes)
 	}
-	secondID, err := relay.registry.Resolve(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1002}, time.Now())
+	secondID, err := relay.registry.Resolve(netip.MustParseAddrPort("127.0.0.1:1002"), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

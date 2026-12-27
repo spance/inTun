@@ -13,14 +13,12 @@ import (
 	"time"
 
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/testutil"
 	"golang.org/x/crypto/ssh"
 )
 
 func TestExpandSSHPathAndLoadPrivateKeyErrors(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("home unavailable: %v", err)
-	}
+	home := testutil.Home(t)
 	if got := expandPathAndEnv("~/identity"); got != filepath.Join(home, "identity") {
 		t.Fatalf("expandPathAndEnv = %q, want home identity", got)
 	}
@@ -29,7 +27,7 @@ func TestExpandSSHPathAndLoadPrivateKeyErrors(t *testing.T) {
 	}
 	cfg := &session.SSHConfig{Host: "server.example.com", Port: "2222", User: "remote-user"}
 	wantTokenPath := filepath.Join(home, ".ssh", "server.example.com-2222-remote-user-%")
-	if got := expandSSHPath("%d/.ssh/%h-%p-%r-%%", cfg); got != wantTokenPath {
+	if got := expandSSHPath("%d/.ssh/%h-%p-%r-%%", cfg); filepath.FromSlash(got) != wantTokenPath {
 		t.Fatalf("expandSSHPath = %q, want %q", got, wantTokenPath)
 	}
 
@@ -47,8 +45,7 @@ func TestExpandSSHPathAndLoadPrivateKeyErrors(t *testing.T) {
 }
 
 func TestGetAuthMethodsRequiresAvailableMethod(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("SSH_AUTH_SOCK", "")
+	testutil.Home(t)
 
 	exec := &SSHExecutor{}
 	cfg := &session.SSHConfig{User: "user", Host: "host"}

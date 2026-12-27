@@ -7,6 +7,7 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
+	"github.com/spance/intun/internal/tui/components"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -92,23 +93,23 @@ func TestModelScreenTransition(t *testing.T) {
 	m.width = 100
 	m.height = 30
 
-	if m.screen != ScreenMain {
-		t.Errorf("initial screen = %v, want %v", m.screen, ScreenMain)
+	if m.screen != components.ScreenMain {
+		t.Errorf("initial screen = %v, want %v", m.screen, components.ScreenMain)
 	}
 
 	m = updateModel(m, keyMsg("c"))
-	if m.screen != ScreenSelectHost {
-		t.Errorf("after 'c' key, screen = %v, want %v", m.screen, ScreenSelectHost)
+	if m.screen != components.ScreenSelectHost {
+		t.Errorf("after 'c' key, screen = %v, want %v", m.screen, components.ScreenSelectHost)
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.screen != ScreenSelectType {
-		t.Errorf("after Enter in host select, screen = %v, want %v", m.screen, ScreenSelectType)
+	if m.screen != components.ScreenSelectType {
+		t.Errorf("after Enter in host select, screen = %v, want %v", m.screen, components.ScreenSelectType)
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.screen != ScreenInputPort {
-		t.Errorf("after Enter in type select, screen = %v, want %v", m.screen, ScreenInputPort)
+	if m.screen != components.ScreenInputPort {
+		t.Errorf("after Enter in type select, screen = %v, want %v", m.screen, components.ScreenInputPort)
 	}
 }
 
@@ -119,38 +120,38 @@ func TestModelBackNavigation(t *testing.T) {
 	m.height = 30
 
 	m = updateModel(m, keyMsg("c"))
-	if m.screen != ScreenSelectHost {
+	if m.screen != components.ScreenSelectHost {
 		t.Errorf("'c' should go to ScreenSelectHost, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyEsc())
-	if m.screen != ScreenMain {
+	if m.screen != components.ScreenMain {
 		t.Errorf("Esc from host select should return to main screen, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyMsg("c"))
 	m = updateModel(m, keyEnter())
-	if m.screen != ScreenSelectType {
+	if m.screen != components.ScreenSelectType {
 		t.Errorf("Enter from host select should go to ScreenSelectType, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyEsc())
-	if m.screen != ScreenSelectHost {
+	if m.screen != components.ScreenSelectHost {
 		t.Errorf("Esc from type select should return to host select, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.screen != ScreenSelectType {
+	if m.screen != components.ScreenSelectType {
 		t.Errorf("Enter should go to ScreenSelectType again, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.screen != ScreenInputPort {
+	if m.screen != components.ScreenInputPort {
 		t.Errorf("Enter from type select should go to ScreenInputPort, got %v", m.screen)
 	}
 
 	m = updateModel(m, keyEsc())
-	if m.screen != ScreenSelectType {
+	if m.screen != components.ScreenSelectType {
 		t.Errorf("Esc from port input should return to type select, got %v", m.screen)
 	}
 }
@@ -172,7 +173,7 @@ func TestModelQuitConfirmsWithLiveTunnel(t *testing.T) {
 	m.height = 30
 
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	m.manager.Create("live-tunnel", cfg, session.Local, "8080", "80")
+	m.manager.Create(tunnel.CreateRequest{Name: "live-tunnel", Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "80"}})
 
 	result, cmd := m.Update(keyMsg("q"))
 	m = result.(Model)
@@ -209,7 +210,7 @@ func TestModelQuitDoesNotConfirmStoppedTunnel(t *testing.T) {
 	m := newTestModel(hosts)
 
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
-	tun, _ := m.manager.Create("stopped-tunnel", cfg, session.Local, "8080", "80")
+	tun, _ := m.manager.Create(tunnel.CreateRequest{Name: "stopped-tunnel", Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "80"}})
 	m.manager.Stop(tun.ID())
 
 	_, cmd := m.Update(keyMsg("q"))
@@ -235,20 +236,20 @@ func TestWindowSizeMsg(t *testing.T) {
 
 func TestStatusConfirmWaitsForUserOK(t *testing.T) {
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	m.setStatusConfirm("SFTP upload complete")
 
 	m = updateModel(m, tickMsg{})
 	m = updateModel(m, tickMsg{})
 	m = updateModel(m, tickMsg{})
 
-	if m.statusMsg == "" || !m.statusConfirm {
-		t.Fatalf("confirmed status should not auto-dismiss, msg=%q confirm=%v", m.statusMsg, m.statusConfirm)
+	if m.notice.Message == "" || !m.notice.RequireAck {
+		t.Fatalf("confirmed status should not auto-dismiss, msg=%q confirm=%v", m.notice.Message, m.notice.RequireAck)
 	}
 
 	m = updateModel(m, keyEnter())
-	if m.statusMsg != "" || m.statusConfirm {
-		t.Fatalf("Enter should clear confirmed status, msg=%q confirm=%v", m.statusMsg, m.statusConfirm)
+	if m.notice.Message != "" || m.notice.RequireAck {
+		t.Fatalf("Enter should clear confirmed status, msg=%q confirm=%v", m.notice.Message, m.notice.RequireAck)
 	}
 }
 
@@ -260,7 +261,7 @@ func TestAutoStatusStillExpires(t *testing.T) {
 	m = updateModel(m, tickMsg{})
 	m = updateModel(m, tickMsg{})
 
-	if m.statusMsg != "" || m.statusConfirm {
-		t.Fatalf("auto status should expire, msg=%q confirm=%v", m.statusMsg, m.statusConfirm)
+	if m.notice.Message != "" || m.notice.RequireAck {
+		t.Fatalf("auto status should expire, msg=%q confirm=%v", m.notice.Message, m.notice.RequireAck)
 	}
 }

@@ -11,6 +11,10 @@ import (
 	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/sftp"
+	"github.com/spance/intun/internal/tui/browser"
+	"github.com/spance/intun/internal/tui/components"
+	"github.com/spance/intun/internal/tui/prompt"
+	"github.com/spance/intun/internal/tunnel"
 )
 
 func TestParseManualSSHHost(t *testing.T) {
@@ -27,7 +31,7 @@ func TestParseManualSSHHost(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.input, func(t *testing.T) {
-			host, err := parseManualSSHHost(test.input)
+			host, err := config.ParseManualHost(test.input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,8 +41,8 @@ func TestParseManualSSHHost(t *testing.T) {
 		})
 	}
 	for _, input := range []string{"", "@example.com", "alice@", "alice@example.com:0", "alice@example.com:70000", "alice@[::1"} {
-		if _, err := parseManualSSHHost(input); err == nil {
-			t.Fatalf("parseManualSSHHost(%q) should fail", input)
+		if _, err := config.ParseManualHost(input); err == nil {
+			t.Fatalf("config.ParseManualHost(%q) should fail", input)
 		}
 	}
 }
@@ -49,15 +53,15 @@ func TestHostFilterAndManualHostFlow(t *testing.T) {
 		{Name: "dev-db", Hostname: "db.internal", User: "dev", Port: "2222"},
 	}
 	m := newTestModel(hosts)
-	m.screen = ScreenSelectHost
+	m.screen = components.ScreenSelectHost
 	m = updateModel(m, keyMsg("/"))
 	m = updateModel(m, keyMsg("production"))
-	filtered := m.create.picker.matches
-	if len(filtered) != 1 || filtered[0].Name != "prod-api" {
-		t.Fatalf("filtered hosts = %#v", filtered)
+	filtered := stripANSI(m.View().Content)
+	if !strings.Contains(filtered, "prod-api") || strings.Contains(filtered, "dev-db") {
+		t.Fatal(filtered)
 	}
 	m = updateModel(m, keyEsc())
-	if m.create.picker.filtering || m.create.picker.filter.Value() != "" {
+	if m.create.Filtering() || strings.Contains(stripANSI(m.View().Content), "No matching hosts") {
 		t.Fatal("Esc should clear host filtering")
 	}
 
@@ -65,8 +69,8 @@ func TestHostFilterAndManualHostFlow(t *testing.T) {
 	empty = updateModel(empty, keyMsg("c"))
 	empty = updateModel(empty, keyMsg("alice@example.com:2222"))
 	empty = updateModel(empty, keyEnter())
-	if empty.screen != ScreenSelectType || empty.create.form.host.User != "alice" || empty.create.form.host.Port != "2222" {
-		t.Fatalf("manual host state = screen:%v host:%#v", empty.screen, empty.create.form.host)
+	if empty.screen != components.ScreenSelectType || !strings.Contains(stripANSI(empty.View().Content), "alice@example.com:2222") {
+		t.Fatalf("manual host state = screen:%v host:%#v", empty.screen, empty.View().Content)
 	}
 }
 
@@ -78,13 +82,13 @@ func TestPassphrasePromptAcceptsText(t *testing.T) {
 		Host:     "alice@example.com key",
 		Response: response,
 	}
-	m = updateModel(m, authRequestMsg{request: request})
+	m = updateModel(m, prompt.RequestMsg{Request: request})
 	const input = "a s3cret"
 	for _, r := range input {
 		m = updateModel(m, keyMsg(string(r)))
 	}
 	m = updateModel(m, keyEnter())
-	if m.auth.current != nil || m.auth.input != "" {
+	if m.auth.Active() {
 		t.Fatal("submitted passphrase should clear the prompt and input")
 	}
 	select {
@@ -118,26 +122,21 @@ func TestResponsiveViewsStayInsideTerminal(t *testing.T) {
 			t.Fatalf("main line width = %d: %q", width, stripANSI(line))
 		}
 	}
-	_, _ = m.manager.Create(
-		"narrow",
-		&session.SSHConfig{Host: "example.com", Port: "22", User: "user"},
-		session.Local,
-		"127.0.0.1:8080",
-		"192.0.2.15:22",
-	)
+	_, _ = m.manager.Create(tunnel.CreateRequest{Name: "narrow", Profile: &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "127.0.0.1:8080", RemoteAddr: "192.0.2.15:22"}})
+
 	for _, line := range strings.Split(m.View().Content, "\n") {
 		if width := lipgloss.Width(line); width > 40 {
 			t.Fatalf("narrow tunnel line width = %d: %q", width, stripANSI(line))
 		}
 	}
 
-	m.screen = ScreenSFTP
-	m.files.focus = 0
-	m.files.panels[local].dir = "/local"
-	m.files.panels[remote].dir = "/remote"
-	m.files.panels[local].files = []sftp.FileEntry{{Name: "local.txt"}}
-	m.files.panels[remote].files = []sftp.FileEntry{{Name: "remote.txt"}}
-	rawSFTP := m.filePage().view()
+	m.screen = components.ScreenSFTP
+	m.files.Focus = 0
+	m.files.Panels[browser.Local].Dir = "/local"
+	m.files.Panels[browser.Remote].Dir = "/remote"
+	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "local.txt"}}
+	m.files.Panels[browser.Remote].Entries = []sftp.FileEntry{{Name: "remote.txt"}}
+	rawSFTP := m.filePage().frame().Render()
 	rendered := stripANSI(rawSFTP)
 	if !strings.Contains(rendered, "LOCAL") || strings.Contains(rendered, "REMOTE  1 items") {
 		t.Fatalf("narrow SFTP should render only the focused panel:\n%s", rendered)
@@ -171,8 +170,8 @@ func TestTunnelViewportKeepsLargeSelectionVisible(t *testing.T) {
 	m.height = 16
 	cfg := &session.SSHConfig{Host: "example.com", Port: "22", User: "user"}
 	for index := range 30 {
-		m.manager.Create("tunnel", cfg, session.Local, "127.0.0.1:0", "127.0.0.1:22")
-		m.list.selected = index
+		m.manager.Create(tunnel.CreateRequest{Name: "tunnel", Profile: cfg, Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "127.0.0.1:0", RemoteAddr: "127.0.0.1:22"}})
+		m.list.Select(index)
 	}
 	rendered := stripANSI(m.View().Content)
 	if !strings.Contains(rendered, "#30") {
@@ -190,19 +189,19 @@ func TestSFTPAsyncPreflightAndStaleNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTestModel(nil)
-	m.screen = ScreenSFTP
+	m.screen = components.ScreenSFTP
 	cmd := m.filePage().planSync(sftp.SyncRequest{Direction: sftp.SyncUpload, Source: source, Target: "/remote/source.txt"})
 	m = runCommandChain(t, m, cmd)
-	if !strings.Contains(m.statusMsg, "not connected") {
-		t.Fatalf("preflight status = %q", m.statusMsg)
+	if !strings.Contains(m.notice.Message, "not connected") {
+		t.Fatalf("preflight status = %q", m.notice.Message)
 	}
 
-	m.files.panels[local].dir = dir
+	m.files.Panels[browser.Local].Dir = dir
 	cmd = m.filePage().navigate(0, dir)
 	m.files.operation.id++
 	m = runCommandChain(t, m, cmd)
-	if m.files.panels[local].dir != dir || !m.files.operation.active {
-		t.Fatalf("stale navigation should not replace current operation: dir=%q loading=%v", m.files.panels[local].dir, m.files.operation.active)
+	if m.files.Panels[browser.Local].Dir != dir || !m.files.operation.active {
+		t.Fatalf("stale navigation should not replace current operation: dir=%q loading=%v", m.files.Panels[browser.Local].Dir, m.files.operation.active)
 	}
 }
 
@@ -219,14 +218,14 @@ func TestSFTPAsyncResultHandlers(t *testing.T) {
 		hostLabel:   "alice@example.com:22",
 	})
 	m = updated.(Model)
-	if cmd != nil || m.screen != ScreenSFTP || m.files.tunnelID != 7 || m.files.operation.active {
+	if cmd != nil || m.screen != components.ScreenSFTP || m.files.tunnelID != 7 || m.files.operation.active {
 		t.Fatalf("open result state = screen:%v tunnel:%d loading:%v", m.screen, m.files.tunnelID, m.files.operation.active)
 	}
 
 	m.files.operation.id = 2
 	m.files.operation.active = true
 	cmd = m.filePage().update(sftpPlanResultMsg{operationID: 1, err: fmt.Errorf("stale")})
-	if cmd != nil || m.files.pending != nil || !m.files.operation.active || m.statusMsg != "" {
+	if cmd != nil || m.files.pending != nil || !m.files.operation.active || m.notice.Message != "" {
 		t.Fatal("stale plan result should not replace the current operation")
 	}
 
@@ -237,8 +236,8 @@ func TestSFTPAsyncResultHandlers(t *testing.T) {
 		localFiles:  []sftp.FileEntry{{Name: "local.txt"}},
 		remoteFiles: []sftp.FileEntry{{Name: "remote.txt"}},
 	})
-	if len(m.files.panels[local].files) != 1 || len(m.files.panels[remote].files) != 1 || m.files.operation.active {
-		t.Fatalf("refresh result was not applied: local=%v remote=%v", m.files.panels[local].files, m.files.panels[remote].files)
+	if len(m.files.Panels[browser.Local].Entries) != 1 || len(m.files.Panels[browser.Remote].Entries) != 1 || m.files.operation.active {
+		t.Fatalf("refresh result was not applied: local=%v remote=%v", m.files.Panels[browser.Local].Entries, m.files.Panels[browser.Remote].Entries)
 	}
 }
 

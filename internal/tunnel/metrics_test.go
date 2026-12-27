@@ -11,7 +11,7 @@ import (
 func TestStopAndRestartCaptureFinalConnectionTotals(t *testing.T) {
 	mockExec := testutil.NewMockExecutor()
 	m := newTestManager(mockExec)
-	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestStopCapturesBytesProducedUntilConnectionCloses(t *testing.T) {
 		return conn, nil
 	}
 	m := newTestManager(exec)
-	tun, err := m.Create("test", &session.SSHConfig{Host: "example.com"}, session.Local, "8080", "80")
+	tun, err := m.Create(localMapping("test", &session.SSHConfig{Host: "example.com"}))
 	if err != nil {
 		t.Fatal(err)
 	}

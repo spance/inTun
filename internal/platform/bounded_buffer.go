@@ -12,6 +12,7 @@ func newBoundedBuffer(limit int) *boundedBuffer {
 	return &boundedBuffer{limit: limit}
 }
 
+// Write counts only bytes accepted by the wrapped stream.
 func (b *boundedBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

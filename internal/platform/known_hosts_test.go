@@ -13,13 +13,13 @@ import (
 	"time"
 
 	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/testutil"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func TestNewKnownHostsCreatesFileAndAcceptsUnknownHost(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.Home(t)
 
 	kh, err := NewKnownHosts()
 	if err != nil {
@@ -136,9 +136,7 @@ func testPublicKey(t *testing.T) ssh.PublicKey {
 
 func TestHostApprovalRechecksKeysSavedDuringPrompt(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("USERPROFILE", home)
+		testutil.Home(t)
 		first, err := NewKnownHosts()
 		if err != nil {
 			t.Fatal(err)
