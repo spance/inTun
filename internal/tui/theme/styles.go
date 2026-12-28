@@ -67,23 +67,9 @@ var (
 			Foreground(ColorMuted).
 			Bold(true)
 
-	ListItemStyle = lipgloss.NewStyle().
-			Foreground(ColorText).
-			Padding(0, 1).
-			MarginBottom(1)
-
-	ListSelectedStyle = lipgloss.NewStyle().
-				Foreground(ColorSelected).
-				Background(ColorPanelHi).
-				Bold(true).
-				Padding(0, 1).
-				MarginBottom(1)
-
 	BarStyle = lipgloss.NewStyle().
 			Background(ColorSurface).
 			Foreground(ColorText)
-
-	CommandBarStyle = BarStyle.Padding(0, 1)
 
 	LabelPillStyle = lipgloss.NewStyle().
 			Foreground(ColorPanel).

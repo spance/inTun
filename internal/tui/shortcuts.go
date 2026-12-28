@@ -36,7 +36,11 @@ func (m *Model) renderShortcuts(frame tunnels.Frame) string {
 	}
 	right := bar.ShortHelpView(items[len(items)-1:])
 	if !m.editing() {
-		hint := bar.Styles.ShortKey.Render("?")
+		label := "?"
+		if width >= 90 {
+			label = " ? "
+		}
+		hint := bar.Styles.ShortKey.Render(label)
 		if width >= 52 {
 			hint += theme.ShortcutStyle.Render(" Help")
 		}
@@ -45,7 +49,7 @@ func (m *Model) renderShortcuts(frame tunnels.Frame) string {
 	budget := width - 2 - lipgloss.Width(right)
 	bar.SetWidth(max(1, budget-1))
 	left := bar.ShortHelpView(items[:len(items)-1])
-	return theme.CommandBarStyle.Width(width).Render(components.FitLine(left, budget) + right)
+	return components.Surface(" "+components.FitLine(left, budget)+right, width, theme.ColorSurface)
 }
 
 func (b *fileBrowser) shortcuts() []key.Binding {

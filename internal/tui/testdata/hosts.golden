@@ -1,7 +1,7 @@
 01  inTun  Interactive SSH Tunnel  v1.0.0-test ───────────────────────────── HOSTS
-02  Select Host  1-2/2                                   1 Host / 2 Type / 3 Ports
-03  edge   lab
-04  test@edge.example.com:22
-06  build
-07  test@build.example.com:2222
+03  Select Host  1-2/2                                   1 Host / 2 Type / 3 Ports
+05  › edge   lab
+06    test@edge.example.com:22
+08    build
+09    test@build.example.com:2222
 24  Enter Select  ↑↓ Navigate  / Filter  m Manual                 ? Help  Esc Back

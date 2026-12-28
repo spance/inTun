@@ -15,6 +15,7 @@ import (
 	"github.com/spance/intun/internal/tui/browser"
 	"github.com/spance/intun/internal/tui/components"
 	"github.com/spance/intun/internal/tui/tunnels"
+	"github.com/spance/intun/internal/tui/wizard"
 	"github.com/spance/intun/internal/tunnel"
 )
 
@@ -27,6 +28,7 @@ func TestVisual(t *testing.T) {
 	}{
 		{"notice", 32, 8},
 		{"hosts", 80, 24},
+		{"types", 120, 24},
 		{"focused", 80, 24},
 		{"tunnels", 120, 30},
 		{"files", 160, 40},
@@ -43,6 +45,9 @@ func TestVisual(t *testing.T) {
 				m.setStatusConfirm("Upload complete", components.ModalField{Label: "TO", Value: "/data/archive.txt"})
 			case "hosts":
 				m = updateModel(m, keyMsg("c"))
+			case "types":
+				m.create = recentRemoteWizard()
+				m = updateModel(updateModel(m, keyMsg("c")), keyEnter())
 			case "files", "focused":
 				m.screen, m.files.hostLabel = components.ScreenSFTP, "test@edge.example.com:22"
 				m.files.Panels[browser.Local] = browser.Panel{Dir: "/workspace", Entries: []sftp.FileEntry{
@@ -55,7 +60,8 @@ func TestVisual(t *testing.T) {
 				}, Cursor: components.Selection{Index: 1}}
 			case "tunnels", "compact":
 				m.list = tunnels.New(&listControlsStub{items: []tunnel.Snapshot{
-					{ID: 1, Name: "edge", Status: tunnel.StatusRunning, UploadSpeed: 1024, DownloadBytes: 2048,
+					{ID: 1, Name: "edge", Status: tunnel.StatusRunning, UploadSpeed: 1024, DownloadSpeed: 12 << 20,
+						UploadBytes: 7 << 20, DownloadBytes: 23 << 10, LatencyKnown: true, Latency: 8 * time.Millisecond,
 						Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "127.0.0.1:8080", RemoteAddr: "[::1]:80"}},
 					{ID: 2, Name: "build", Status: tunnel.StatusConnecting,
 						Forward: session.ForwardSpec{Type: session.Remote, Protocol: session.UDP, RemoteAddr: "127.0.0.1:5050", LocalAddr: "127.0.0.1:5353"}},
@@ -69,6 +75,15 @@ func TestVisual(t *testing.T) {
 			checkFixture(t, tc.name, checkedPage(t, m))
 		})
 	}
+}
+
+func recentRemoteWizard() wizard.Model {
+	hosts := []config.Host{{Name: "edge.example.com", Hostname: "edge.example.com", User: "test", Port: "22", Labels: []string{"lab"}}}
+	return wizard.New(hosts, func(string, session.SSHConfig) []session.ForwardSpec {
+		return []session.ForwardSpec{{
+			Type: session.Remote, Protocol: session.TCP, LocalAddr: "127.0.0.1:20112", RemoteAddr: "127.0.0.1:1080",
+		}}
+	})
 }
 
 func checkFixture(t *testing.T, name, view string) {

@@ -2,7 +2,7 @@ package tunnels
 
 import (
 	"fmt"
-	"strings"
+	"strconv"
 
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/tui/components"
@@ -25,20 +25,32 @@ func metricsFor(t tunnel.Snapshot, width int) tunnelMetrics {
 	if t.LatencyKnown {
 		m.latency = theme.MutedStyle.Render(fmt.Sprintf("RTT %dms", t.Latency.Milliseconds()))
 	}
-	// Speed and total share a column per direction; never clip the RX unit.
 	col := min(metricWidth, (width-len(metricGap))/2)
-	field := func(label string, value int64, rate bool, style lipgloss.Style) string {
-		unit := ""
-		if rate {
-			unit = "/s"
-		}
-		room := col - lipgloss.Width(label) - len(unit) - 1
-		number := components.BytesWithin(value, room)
-		return style.Bold(true).Render(label) + theme.MutedStyle.Render(strings.Repeat(" ", max(1, room-len(number)+1))+number+unit)
-	}
-	m.rates = field("↑", t.UploadSpeed, true, theme.AccentStyle) + metricGap + field("↓", t.DownloadSpeed, true, theme.RemoteStyle)
-	m.totals = field("TX", t.UploadBytes, false, theme.AccentStyle) + metricGap + field("RX", t.DownloadBytes, false, theme.RemoteStyle)
+	m.rates = metricField("↑ ", t.UploadSpeed, "/s", theme.AccentStyle, col) + metricGap +
+		metricField("↓ ", t.DownloadSpeed, "/s", theme.RemoteStyle, col)
+	m.totals = metricField("TX", t.UploadBytes, "  ", theme.AccentStyle, col) + metricGap +
+		metricField("RX", t.DownloadBytes, "  ", theme.RemoteStyle, col)
 	return m
+}
+
+// Both rows reserve two cells for the label and four for the unit. The
+// decimal point stays put when KB becomes MB or the /s suffix disappears.
+func metricField(label string, value int64, suffix string, style lipgloss.Style, width int) string {
+	n, unit := components.ScaledBytes(value)
+	room := width - len("TX  KB/s")
+	number := strconv.FormatFloat(n, 'f', 2, 64)
+	for precision := 1; len(number) > room && precision >= 0; precision-- {
+		number = strconv.FormatFloat(n, 'f', precision, 64)
+	}
+	if len(number) > room {
+		number = strconv.FormatFloat(n, 'e', 0, 64)
+	}
+	ink := theme.MutedStyle
+	if value > 0 {
+		ink = theme.ShortcutStyle
+	}
+	return style.Bold(true).Render(label) + ink.Render(fmt.Sprintf(" %*s", room, number)) +
+		theme.MutedStyle.Render(" "+unit+suffix)
 }
 
 func (m tunnelMetrics) lines(width int) []string {

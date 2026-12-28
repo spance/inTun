@@ -2,9 +2,11 @@ package wizard
 
 import (
 	"fmt"
+	"net"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/spance/intun/internal/config"
 	"github.com/spance/intun/internal/tui/components"
 	"github.com/spance/intun/internal/tui/theme"
 )
@@ -46,16 +48,23 @@ func (m hostPicker) view(width, height int) string {
 		if name == "" {
 			name = h.Hostname
 		}
-		desc := fmt.Sprintf("%s@%s:%s", h.User, h.Hostname, h.Port)
-		row := renderHostTitle(name, h.Labels, width-4) + "\n" + theme.MutedStyle.Render(components.Truncate(desc, width-4))
-		if i == m.cursor.Index {
-			b.WriteString(theme.ListSelectedStyle.Width(width - 2).Render(row))
-		} else {
-			b.WriteString(theme.ListItemStyle.Width(width - 2).Render(row))
-		}
-		b.WriteString("\n")
+		b.WriteString(choiceRow(renderHostTitle(name, h.Labels, width-4), hostAddress(h), width, i == m.cursor.Index))
 	}
 	return b.String()
+}
+
+func hostAddress(h config.Host) string {
+	if h.Hostname == "" {
+		return ""
+	}
+	addr := h.Hostname
+	if h.Port != "" {
+		addr = net.JoinHostPort(strings.Trim(h.Hostname, "[]"), h.Port)
+	}
+	if h.User != "" {
+		addr = h.User + "@" + addr
+	}
+	return addr
 }
 
 func (m hostPicker) manualView(width, height int) string {

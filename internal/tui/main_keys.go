@@ -20,10 +20,7 @@ func (m *Model) handleMainKeys(msg tea.KeyMsg) tea.Cmd {
 	}
 	if key.Matches(msg, components.NavigateKeys) {
 		m.filePage().cancelOpen()
-		rows := components.RenderHeight(m.height) - 2
-		if m.err != nil {
-			rows--
-		}
+		rows, _ := m.bodyLayout()
 		m.list.Move(msg.String(), components.RenderWidth(m.width), rows)
 		return nil
 	}

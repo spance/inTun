@@ -17,12 +17,9 @@ type typeItem struct {
 
 func (m tunnelForm) contextLine(width int) string {
 	name := m.Host.Name
-	if name == "" {
-		name = m.Host.Hostname
-	}
-	endpoint := m.Host.User + "@" + m.Host.Hostname + ":" + m.Host.Port
-	if m.Host.Hostname == "" {
-		endpoint = ""
+	endpoint := hostAddress(m.Host)
+	if name == "" || name == m.Host.Hostname {
+		return " " + theme.SelectedStyle.Render(components.TruncateMiddle(endpoint, width-2))
 	}
 	lead := theme.SelectedStyle.Render(components.TruncateMiddle(name, width/2))
 	return " " + lead + theme.MutedStyle.Render("  "+components.TruncateMiddle(endpoint, width-lipgloss.Width(lead)-4))
@@ -75,27 +72,32 @@ func (m tunnelForm) typeView(width, height int) string {
 	end := min(len(items), m.cursor.Offset+visibleItems)
 	for i := m.cursor.Offset; i < end; i++ {
 		item := items[i]
-		title := theme.SelectedStyle.Render(components.Truncate(item.name, width-4))
-		for _, recent := range m.defaults {
-			if recent.Type == item.t && recent.Protocol == item.p && width >= 52 {
-				value := recent.LocalAddr
-				if item.t == session.Local {
-					value += " -> " + recent.RemoteAddr
-				} else if item.t == session.Remote {
-					value = recent.RemoteAddr + " -> " + value
-				}
-				last := "Recent  " + components.TruncateMiddle(value, width-14-lipgloss.Width(title))
-				title = components.SplitLine(title, theme.MutedStyle.Render(last), width-4)
-				break
-			}
-		}
-		row := title + "\n" + theme.MutedStyle.Render(components.Truncate(item.desc, width-4))
-		if i == m.cursor.Index {
-			b.WriteString(theme.ListSelectedStyle.Width(width - 2).Render(row))
-		} else {
-			b.WriteString(theme.ListItemStyle.Width(width - 2).Render(row))
-		}
-		b.WriteString("\n")
+		selected := i == m.cursor.Index
+		b.WriteString(choiceRow(m.typeTitle(item, width-4, selected), item.desc, width, selected))
 	}
 	return b.String()
+}
+
+func (m tunnelForm) typeTitle(item typeItem, width int, selected bool) string {
+	title := theme.SelectedStyle.Render(components.Truncate(item.name, width))
+	const label = "Recent  "
+	room := width - lipgloss.Width(title) - len(label) - 2
+	recent, ok := m.recentMapping(item.t, item.p)
+	if !ok || room < 22 { // Two nine-cell endpoints and a four-cell arrow.
+		return title
+	}
+	value := components.TruncateMiddle(recent.LocalAddr, room)
+	if item.t != session.Dynamic {
+		listen, target := recent.LocalAddr, recent.RemoteAddr
+		if item.t == session.Remote {
+			listen, target = target, listen
+		}
+		listen, target = components.FitEndpoints(listen, target, room-4)
+		value = listen + " -> " + target
+	}
+	tag, address := theme.MutedStyle, theme.MutedStyle
+	if selected {
+		tag, address = theme.AccentStyle, theme.ShortcutStyle
+	}
+	return components.SplitLine(title, tag.Render(label)+address.Render(value), width)
 }

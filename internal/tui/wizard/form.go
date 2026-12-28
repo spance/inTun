@@ -60,12 +60,18 @@ func (m *tunnelForm) fillInput() {
 	if !ok {
 		return
 	}
+	if spec, ok := m.recentMapping(m.Spec.Type, m.Spec.Protocol); ok {
+		m.input = step.defaultValue(spec)
+	}
+}
+
+func (m tunnelForm) recentMapping(mode session.TunnelType, protocol session.NetworkProtocol) (session.ForwardSpec, bool) {
 	for _, spec := range m.defaults {
-		if spec.Type == m.Spec.Type && spec.Protocol == m.Spec.Protocol {
-			m.input = step.defaultValue(spec)
-			return
+		if spec.Type == mode && spec.Protocol == protocol {
+			return spec, true
 		}
 	}
+	return session.ForwardSpec{}, false
 }
 
 func (step tunnelInputStep) defaultValue(spec session.ForwardSpec) string {

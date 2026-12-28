@@ -58,9 +58,10 @@ func renderTunnelFlowLine(t tunnel.Snapshot, history []int64, width int) string 
 }
 
 var trafficStyles = [...]lipgloss.Style{
+	theme.LineStyle,
+	lipgloss.NewStyle().Foreground(lipgloss.Color("#536575")),
+	lipgloss.NewStyle().Foreground(lipgloss.Color("#718594")),
 	theme.MutedStyle,
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#56616F")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")),
 }
 
 func renderTrafficFlow(history []int64, width int) string {
@@ -96,11 +97,11 @@ func trafficBlock(sample, scale int64) (rune, int) {
 	}
 	blocks := [...]rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 	level := int(float64(sample) * float64(len(blocks)-1) / float64(scale))
-	tone := 0
+	tone := 1
 	if level >= 5 {
-		tone = 2
+		tone = 3
 	} else if level >= 3 {
-		tone = 1
+		tone = 2
 	}
 	return blocks[level], tone
 }

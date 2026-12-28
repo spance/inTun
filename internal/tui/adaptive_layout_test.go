@@ -68,6 +68,38 @@ func TestAdaptiveTunnelEndpointsAndMetrics(t *testing.T) {
 	}
 }
 
+func TestTunnelHeaderSpacingAndPagination(t *testing.T) {
+	m := newTestModel(nil)
+	defer m.Close()
+	items := make([]tunnel.Snapshot, 50)
+	for i := range items {
+		items[i] = tunnel.Snapshot{ID: i + 1, Name: "edge", Status: tunnel.StatusRunning}
+	}
+	m.list = tunnels.New(&listControlsStub{items: items})
+	for _, height := range []int{8, 15, 16, 30} {
+		m.resize(120, height)
+		summary := 1
+		if height >= 16 {
+			summary++
+		}
+		for _, compact := range []bool{false, true} {
+			page := checkedPage(t, m)
+			if lineIndex(page, "ALL 50") != summary || lineIndex(page, "Quit") != height-1 {
+				t.Fatalf("incorrect header or footer placement at %d rows:\n%s", height, page)
+			}
+			if compact {
+				visible := strings.Count(page, "edge")
+				m = updateModel(m, keyPgDown())
+				if m.list.Index() != visible {
+					t.Fatalf("page jump = %d, visible = %d", m.list.Index(), visible)
+				}
+				m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
+			}
+			m = updateModel(m, keyTab())
+		}
+	}
+}
+
 func TestFileGridAnchorsMissingMetadata(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()

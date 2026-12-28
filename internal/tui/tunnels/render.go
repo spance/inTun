@@ -119,12 +119,10 @@ func routeLines(t tunnel.Snapshot, width int) []string {
 	}
 	room := left - 4 - len(r.side)
 	if r.target != "" {
-		room--
-		srcWidth := max(room-lipgloss.Width(r.target), min(lipgloss.Width(r.listen), room/2))
-		r.target = components.TruncateMiddle(r.target, room-srcWidth)
-		room = srcWidth
+		r.listen, r.target = components.FitEndpoints(r.listen, r.target, room-1)
+	} else {
+		r.listen = components.TruncateMiddle(r.listen, room)
 	}
-	r.listen = components.TruncateMiddle(r.listen, room)
 	return []string{first + r.render()}
 }
 

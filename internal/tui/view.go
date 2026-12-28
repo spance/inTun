@@ -25,6 +25,19 @@ func (m *Model) tooSmall() bool {
 	return components.RenderWidth(m.width) < minTermWidth || components.RenderHeight(m.height) < minTermHeight
 }
 
+// Rendering and page navigation must reserve the same header and footer rows.
+func (m *Model) bodyLayout() (rows int, gap string) {
+	height := components.RenderHeight(m.height)
+	rows = height - 2
+	if m.err != nil {
+		rows--
+	} else if height >= 16 && m.screen != components.ScreenSFTP {
+		rows--
+		gap = "\n"
+	}
+	return rows, gap
+}
+
 func (m Model) renderView() string {
 	width := components.RenderWidth(m.width)
 	height := components.RenderHeight(m.height)
@@ -53,11 +66,9 @@ func (m Model) renderView() string {
 	}
 	header := renderTopBar(width, title, m.screenName(), m.version)
 
-	// The page cannot take rows reserved for the header and command bar.
-	rows := height - 2
+	rows, gap := m.bodyLayout()
 	if m.err != nil {
 		header += "\n" + theme.ErrorStyle.Render("Error: "+components.Truncate(m.err.Error(), width-7))
-		rows--
 	}
 	var body string
 	switch m.screen {
@@ -76,9 +87,10 @@ func (m Model) renderView() string {
 	}
 	if m.notice.Message != "" && !m.notice.RequireAck {
 		// Transient feedback must never mask the page that still owns input.
-		footer = theme.CommandBarStyle.Width(width).Render(theme.WarningStyle.Bold(true).Render("! ") + components.Truncate(m.notice.Message, width-4))
+		footer = theme.WarningStyle.Bold(true).Background(theme.ColorSurface).Render(" ! ") +
+			theme.BarStyle.Render(components.FitLine(components.Truncate(m.notice.Message, width-4), width-3))
 	}
-	return header + "\n" + body + "\n" + footer
+	return header + "\n" + gap + body + "\n" + footer
 }
 
 func (m Model) activeModal(width int) components.ModalView {

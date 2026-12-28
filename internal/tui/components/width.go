@@ -30,19 +30,31 @@ func Truncate(s string, max int) string {
 
 // TruncateMiddle keeps both ends of a path or endpoint when space is tight.
 func TruncateMiddle(s string, max int) string {
-	if max <= 0 {
+	return truncateMiddle(s, max, 0)
+}
+
+// FitEndpoints shares a cell budget between two addresses, preserving up to
+// six trailing cells (a colon and a five-digit port) on each side.
+func FitEndpoints(listen, target string, width int) (string, string) {
+	left := max(width-lipgloss.Width(target), min(lipgloss.Width(listen), width/2))
+	return truncateMiddle(listen, left, 6), truncateMiddle(target, width-left, 6)
+}
+
+func truncateMiddle(s string, limit, minTail int) string {
+	if limit <= 0 {
 		return ""
 	}
 	s = SafeInline(s)
 	width := ansi.StringWidthWc(s)
-	if width <= max {
+	if width <= limit {
 		return s
 	}
-	if max <= 3 {
-		return ansi.TruncateWc(s, max, "")
+	if limit <= 3 {
+		return ansi.TruncateWc(s, limit, "")
 	}
-	left := (max - 3) / 2
-	right := max - 3 - left
+	space := limit - 3
+	left := min(space/2, max(0, space-minTail))
+	right := space - left
 	head := ansi.TruncateWc(s, left, "")
 	tail := ansi.TruncateLeftWc(s, width-right, "")
 	// Truncating from the left can retain a wide character crossing the boundary.
@@ -106,15 +118,21 @@ func TruncateANSI(s string, max int) string {
 	return ansi.TruncateWc(s, max, "")
 }
 
-// FormatBytes formats tunnel totals with two decimal places.
-func FormatBytes(b int64) string {
+// ScaledBytes keeps the KB/MB boundary identical for inline and column layouts.
+func ScaledBytes(b int64) (float64, string) {
 	const KB = 1024
 	const MB = KB * 1024
 
 	if b >= MB {
-		return fmt.Sprintf("%.2f MB", float64(b)/float64(MB))
+		return float64(b) / MB, "MB"
 	}
-	return fmt.Sprintf("%.2f KB", float64(b)/float64(KB))
+	return float64(b) / KB, "KB"
+}
+
+// FormatBytes formats tunnel totals with two decimal places.
+func FormatBytes(b int64) string {
+	n, unit := ScaledBytes(b)
+	return fmt.Sprintf("%.2f %s", n, unit)
 }
 
 // BytesWithin reduces precision to keep the unit visible in a narrow column.
@@ -136,8 +154,6 @@ func BytesWithin(value int64, cells int) string {
 
 // FormatTransferSpeed formats the current SFTP payload rate.
 func FormatTransferSpeed(bytesPerSec int64) string {
-	if bytesPerSec >= 1024*1024 {
-		return fmt.Sprintf("%.1fMB/s", float64(bytesPerSec)/(1024*1024))
-	}
-	return fmt.Sprintf("%.1fKB/s", float64(bytesPerSec)/1024)
+	n, unit := ScaledBytes(bytesPerSec)
+	return fmt.Sprintf("%.1f%s/s", n, unit)
 }

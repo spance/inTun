@@ -1,0 +1,14 @@
+01  inTun  Interactive SSH Tunnel  v1.0.0-test ───────────────────────────────────────────────────────────────────── TYPES
+03  Select Tunnel Type                                                                           1 Host / 2 Type / 3 Ports
+04  test@edge.example.com:22
+06    Local TCP (-L)
+07    Forward a local TCP port to the remote host
+09    Local UDP
+10    Relay local UDP datagrams through the remote intun agent
+12  › Remote TCP (-R)                                                            Recent  127.0.0.1:1080 -> 127.0.0.1:20112
+13    Forward a remote TCP port to this machine
+15    Remote UDP
+16    Expose a remote UDP port and relay it to this machine
+18    Dynamic TCP (-D)
+19    SOCKS5 TCP proxy on a local port
+24   Enter  Select   ↑↓  Navigate                                                                      ?  Help   Esc  Back
