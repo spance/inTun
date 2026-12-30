@@ -54,7 +54,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cf
 	var upstream *ssh.Client
 	for index := range cfg.ProxyJumps {
 		jumpCfg := cfg.ProxyJumps[index]
-		jump, dialErr := e.dialSSHClient(auth, &jumpCfg, knownHosts, upstream)
+		jump, dialErr := e.dialSSHClient(auth, &jumpCfg, knownHosts, upstream, nil)
 		if dialErr != nil {
 			conn.fail(session.WrapFailure(session.FailureSSHConnection, "proxy jump", fmt.Errorf("ProxyJump %s: %w", jumpCfg.Host, dialErr)))
 			return
@@ -65,7 +65,8 @@ func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cf
 		upstream = jump
 	}
 
-	client, err := e.dialSSHClient(auth, cfg, knownHosts, upstream)
+	activity := newSSHActivity()
+	client, err := e.dialSSHClient(auth, cfg, knownHosts, upstream, activity)
 	if err != nil {
 		conn.fail(session.WrapFailure(session.FailureSSHConnection, "connect", fmt.Errorf("%s: %w", cfg.Host, err)))
 		return
@@ -74,7 +75,7 @@ func (e *SSHExecutor) connect(conn *SSHConnection, auth *session.AuthContext, cf
 		return
 	}
 
-	go conn.sendKeepalive()
+	go conn.sendKeepalive(activity)
 
 	if err := e.startForward(conn, spec); err != nil {
 		conn.fail(session.WrapFailure(session.FailureSSHConnection, "start forward", err))

@@ -43,7 +43,7 @@ func (w *handshakeWatch) start(ctx context.Context, conn net.Conn, cancel contex
 	}
 }
 
-func (e *SSHExecutor) dialSSHClient(authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client) (*ssh.Client, error) {
+func (e *SSHExecutor) dialSSHClient(authCtx *session.AuthContext, cfg *session.SSHConfig, knownHosts *KnownHosts, upstream *ssh.Client, activity *sshActivity) (*ssh.Client, error) {
 	if cfg == nil || cfg.Host == "" {
 		return nil, errors.New("no host specified")
 	}
@@ -88,6 +88,9 @@ func (e *SSHExecutor) dialSSHClient(authCtx *session.AuthContext, cfg *session.S
 		return nil, err
 	}
 
+	if activity != nil {
+		netConn = &observedSSHConn{Conn: netConn, activity: activity}
+	}
 	stopWatch := watch.start(handshakeCtx, netConn, finish)
 	sshConn, chans, reqs, err := ssh.NewClientConn(netConn, addr, sshConfig)
 	if cause := stopWatch(); cause != nil {

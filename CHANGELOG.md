@@ -13,6 +13,8 @@
   listings and scrollable confirmations.
 - Let cancelled SFTP transfers clean up staged files before closing the driver.
 - Report remote UDP bind failures separately from a missing relay.
+- Reduce routine SSH probes to once every 30 seconds. Check sooner when
+  outbound traffic stalls and preserve the timeout cause during shutdown.
 - Exercise the binary with terminal, OpenSSH, UDP, SFTP and recovery scenarios
   before publishing a release.
 - Gate releases on native Windows ConPTY tests, including named-pipe agent

@@ -20,6 +20,7 @@ func sessions(t *testing.T, s *lab.Endpoint, want int) {
 }
 
 func TestFault(t *testing.T) {
+	t.Run("Blackhole", testBlackhole)
 	for _, op := range []string{"Stop", "Delete", "Disconnect"} {
 		t.Run(op+"DuringHandshake", func(t *testing.T) {
 			s := openSSH(t)

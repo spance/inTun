@@ -179,13 +179,14 @@ Host myserver
 - **转发模型**: 每条隧道持有一个方向/协议规格，再分派给相互独立的 TCP 或 UDP 实现
 - **UDP 中继**: 通过 SSH session 传输带版本和长度边界的 UDP 帧，支持客户端 association 映射与空闲回收
 - **UDP 角色**: `PeerRelay` 负责监听端口和客户端 association，`TargetRelay` 为每个 association 管理独立的目标 socket；本地与远程模式会交换两种角色所在的位置
-- **统计监控**: 每秒采样速率，每 5 秒探测一次 SSH。断线时结算最后一段流量，重连后继续累计 TX/RX 总量。
+- **统计监控**: 每秒采样速率。断线时结算最后一段流量，重连后继续累计 TX/RX 总量。
+- **SSH 探活**: 连接建立时测一次 RTT，之后每 30 秒巡检。本端发送数据后持续收不到 SSH 数据时，会[提前检查链路](docs/troubleshooting.md#silent-network-loss)。
 - **TUI 架构**: 领域状态分组、类型化异步命令、过期结果 ID、viewport 隧道列表和需确认的结果弹窗
 - **SFTP 安全性**: 临时文件原子替换、按目标路径授权覆盖、禁止覆盖式重命名、会话内不可变同步计划和基于 context 的取消
 
 ## 开发
 
-[架构设计](docs/architecture.md) · [开发指南](docs/development.md) · [测试指南](docs/testing.md) · [自动化验收](docs/acceptance.md) · [故障排查](docs/troubleshooting.md)
+[版本路线图](docs/roadmap.md) · [架构设计](docs/architecture.md) · [开发指南](docs/development.md) · [测试指南](docs/testing.md) · [自动化验收](docs/acceptance.md) · [故障排查](docs/troubleshooting.md)
 
 [贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [安全问题反馈](SECURITY.md)
 

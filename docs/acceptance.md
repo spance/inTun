@@ -126,6 +126,7 @@ try {
 | File browser | Both directions, directories, existing files, preview and rename | Contents, modes, skipped entries and absence of staging files |
 | Windows | Named-pipe agent, Unicode paths, DOS device names, locked files and links | Agent-only authentication, exact bytes, original preserved on sharing violation, skipped entries and no temporary files |
 | Faults | Hold a handshake, reject or drop a connection, occupy a port | Ordered states, no premature Running, recovery and cleanup |
+| Silent loss | Discard both directions of an established SSH stream without closing the sockets, then send TCP or UDP traffic | Visible SSH keepalive timeout within the terminal wait budget, listener and session cleanup, manual reconnect and a new round trip |
 | Soak | Repeat a complete run/stop cycle under load | Real round trips throughout; sockets reusable after every cycle |
 
 Use only disposable keys, loopback endpoints and synthetic content. Never

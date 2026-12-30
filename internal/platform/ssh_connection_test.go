@@ -3,11 +3,12 @@ package platform
 import (
 	"errors"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/spance/intun/internal/session"
+	"golang.org/x/crypto/ssh"
 )
 
 type globalRequestFunc func(name string, wantReply bool, payload []byte) (bool, []byte, error)
@@ -24,7 +25,7 @@ func TestSendGlobalRequestWithTimeout(t *testing.T) {
 			}
 			return true, nil, nil
 		})
-		if latency, err := sendGlobalRequestWithTimeout(requester, nil, time.Second); err != nil || latency <= 0 {
+		if latency, err := sendGlobalRequestWithTimeout(t.Context(), requester, time.Second); err != nil || latency <= 0 {
 			t.Fatalf("latency=%v err=%v", latency, err)
 		}
 	})
@@ -34,7 +35,7 @@ func TestSendGlobalRequestWithTimeout(t *testing.T) {
 			requester := globalRequestFunc(func(string, bool, []byte) (bool, []byte, error) {
 				return true, nil, nil
 			})
-			latency, err := sendGlobalRequestWithTimeout(requester, nil, time.Second)
+			latency, err := sendGlobalRequestWithTimeout(t.Context(), requester, time.Second)
 			if err != nil || latency <= 0 || latency >= time.Millisecond {
 				t.Fatalf("instant reply must be known and below 1 ms: %v, %v", latency, err)
 			}
@@ -46,29 +47,72 @@ func TestSendGlobalRequestWithTimeout(t *testing.T) {
 		requester := globalRequestFunc(func(string, bool, []byte) (bool, []byte, error) {
 			return false, nil, want
 		})
-		if _, err := sendGlobalRequestWithTimeout(requester, nil, time.Second); !errors.Is(err, want) {
+		if _, err := sendGlobalRequestWithTimeout(t.Context(), requester, time.Second); !errors.Is(err, want) {
 			t.Fatalf("error = %v, want %v", err, want)
 		}
 	})
+}
 
-	t.Run("timeout closes transport", func(t *testing.T) {
-		release := make(chan struct{})
-		requester := globalRequestFunc(func(string, bool, []byte) (bool, []byte, error) {
-			<-release
-			return false, nil, errors.New("closed")
+type silentSSH struct {
+	ssh.Conn
+	started, closed chan struct{}
+}
+
+func silentConnection(t *testing.T) (*SSHConnection, *silentSSH) {
+	c := newSSHConnection(t.Context())
+	transport := &silentSSH{started: make(chan struct{}), closed: make(chan struct{})}
+	c.attachClient(&ssh.Client{Conn: transport}, false)
+	return c, transport
+}
+
+func (s *silentSSH) SendRequest(string, bool, []byte) (bool, []byte, error) {
+	close(s.started)
+	<-s.closed
+	return false, nil, errors.New("closed")
+}
+
+func (s *silentSSH) Close() error {
+	close(s.closed)
+	return nil
+}
+
+func TestKeepaliveTimeoutPrecedesTransportClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, transport := silentConnection(t)
+		var cause *session.Failure
+		c.Observe(func(state session.State) {
+			select {
+			case <-transport.closed:
+				t.Error("transport closed before timeout was published")
+			default:
+			}
+			cause = state.Failure
 		})
-		var closed atomic.Bool
-		var once sync.Once
-		closeRequest := func() error {
-			closed.Store(true)
-			once.Do(func() { close(release) })
-			return nil
+		start := time.Now()
+		c.sendKeepalive(newSSHActivity())
+		if time.Since(start) != 5*time.Second || cause == nil ||
+			cause.Code != session.FailureSSHKeepalive || !strings.Contains(cause.Detail, "timed out") {
+			t.Fatalf("failure after %s: %v", time.Since(start), cause)
 		}
-		if _, err := sendGlobalRequestWithTimeout(requester, closeRequest, 10*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
-			t.Fatalf("timeout error = %v", err)
-		}
-		if !closed.Load() {
+		select {
+		case <-transport.closed:
+		default:
 			t.Fatal("timeout did not close the request transport")
+		}
+	})
+}
+
+func TestStopDuringKeepalive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, transport := silentConnection(t)
+		go c.sendKeepalive(newSSHActivity())
+		<-transport.started
+		if err := c.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := c.Error(); err != "" {
+			t.Fatalf("manual stop reported a failure: %s", err)
 		}
 	})
 }

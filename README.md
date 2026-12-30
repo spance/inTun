@@ -179,13 +179,14 @@ Supported fields:
 - **Forward Model**: One direction/protocol specification per tunnel, dispatched to independent TCP or UDP implementations
 - **UDP Relay**: Versioned, length-delimited UDP frames multiplexed through an SSH session, with per-client associations and idle cleanup
 - **UDP Roles**: `PeerRelay` owns the listener and peer associations; `TargetRelay` owns one target socket per association. Local and Remote modes swap which side runs each role
-- **Statistics**: Sample rates every second and probe SSH every 5 seconds. TX/RX totals include the final sample on disconnect and carry over across reconnects.
+- **Statistics**: Sample rates every second. TX/RX totals include the final sample on disconnect and carry over across reconnects.
+- **SSH health**: Measure RTT at startup, then probe every 30 seconds. Outbound traffic with no incoming SSH data can trigger an [earlier check](docs/troubleshooting.md#silent-network-loss).
 - **TUI Architecture**: Domain state groups, typed asynchronous commands, stale-result IDs, viewport-based tunnel lists, and acknowledged modal results
 - **SFTP Safety**: Atomic temporary-file replacement, path-scoped overwrite approval, no-replace rename, session-bound immutable sync plans, and context-aware cancellation
 
 ## Development
 
-[Architecture](docs/architecture.md) · [Development](docs/development.md) · [Testing](docs/testing.md) · [Acceptance](docs/acceptance.md) · [Troubleshooting](docs/troubleshooting.md)
+[Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Testing](docs/testing.md) · [Acceptance](docs/acceptance.md) · [Troubleshooting](docs/troubleshooting.md)
 
 [Contributing](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Reporting security issues](SECURITY.md)
 

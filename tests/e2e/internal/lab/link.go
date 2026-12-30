@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// Link pauses one direction of the encrypted stream after some data passes.
-// It does not interpret SSH packets or rely on the test machine's throughput.
+// Link controls the encrypted stream without interpreting SSH packets.
 type Link struct {
 	*Endpoint
+	epoch          atomic.Uint64
 	armed          atomic.Bool
 	paused, resume chan struct{}
 	once           sync.Once
@@ -27,6 +27,7 @@ func (s *Endpoint) Intercept(t *testing.T, download bool) *Link {
 	p.Trust(t)
 	ctx := t.Context()
 	p.serve(t, func(client *net.TCPConn) {
+		epoch := p.epoch.Load()
 		server, err := net.DialTimeout("tcp4", s.Address(), 3*time.Second)
 		if err != nil {
 			return
@@ -39,10 +40,10 @@ func (s *Endpoint) Intercept(t *testing.T, download bool) *Link {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_, _ = io.Copy(src, dst)
+			p.forward(ctx, src, dst, epoch, false)
 			_ = server.Close()
 		}()
-		p.forward(ctx, dst, src)
+		p.forward(ctx, dst, src, epoch, true)
 		_ = server.Close()
 		_ = client.Close()
 		<-done
@@ -50,13 +51,17 @@ func (s *Endpoint) Intercept(t *testing.T, download bool) *Link {
 	return p
 }
 
-func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader) {
+// Blackhole silently discards both directions of existing sessions. A fresh
+// connection can use the same endpoint, as after a NAT mapping change.
+func (p *Link) Blackhole() { p.epoch.Add(1) }
+
+func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader, epoch uint64, canPause bool) {
 	buf := make([]byte, 32768)
 	var total int
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			if p.armed.Load() {
+			if canPause && p.armed.Load() {
 				total += n
 				if total >= 65536 && p.armed.CompareAndSwap(true, false) {
 					close(p.paused)
@@ -67,8 +72,10 @@ func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader) {
 					}
 				}
 			}
-			if _, err := dst.Write(buf[:n]); err != nil {
-				return
+			if p.epoch.Load() == epoch {
+				if _, err := dst.Write(buf[:n]); err != nil {
+					return
+				}
 			}
 		}
 		if err != nil {

@@ -1,37 +1,29 @@
 package platform
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/spance/intun/internal/session"
 )
 
-const (
-	sshKeepaliveInterval = 5 * time.Second
-	sshKeepaliveTimeout  = 5 * time.Second
-)
+const sshKeepaliveTimeout = 5 * time.Second
 
 // Latency reads the last cached keepalive round trip without sending a probe.
 func (c *SSHConnection) Latency() time.Duration {
 	return time.Duration(c.latency.Load())
 }
 
-func (c *SSHConnection) sendKeepalive() {
-	ticker := time.NewTicker(sshKeepaliveInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-c.ctx.Done():
-			c.fail(session.NewFailure(session.FailureCancelled, "keepalive", c.ctx.Err()))
-			return
-		case <-ticker.C:
-			if err := c.probe(); err != nil {
-				c.fail(session.NewFailure(session.FailureSSHKeepalive, "keepalive", err))
-				return
-			}
-		}
+func (c *SSHConnection) sendKeepalive(activity *sshActivity) {
+	err := activity.watch(c.ctx, c.probe)
+	if c.ctx.Err() != nil {
+		c.fail(session.NewFailure(session.FailureCancelled, "keepalive", c.ctx.Err()))
+		return
 	}
+	// Publish the cause before Stop closes the transport. Otherwise Wait or
+	// the UDP relay can report a secondary EOF instead of the probe timeout.
+	c.fail(session.NewFailure(session.FailureSSHKeepalive, "keepalive", err))
 }
 
 func (c *SSHConnection) probe() error {
@@ -54,10 +46,10 @@ func (c *SSHConnection) sendKeepaliveRequest() (time.Duration, error) {
 	if client == nil {
 		return 0, fmt.Errorf("connection not available")
 	}
-	return sendGlobalRequestWithTimeout(client, client.Close, sshKeepaliveTimeout)
+	return sendGlobalRequestWithTimeout(c.ctx, client, sshKeepaliveTimeout)
 }
 
-func sendGlobalRequestWithTimeout(requester globalRequester, closeRequest func() error, timeout time.Duration) (time.Duration, error) {
+func sendGlobalRequestWithTimeout(ctx context.Context, requester globalRequester, timeout time.Duration) (time.Duration, error) {
 	if requester == nil {
 		return 0, fmt.Errorf("requester is not available")
 	}
@@ -81,10 +73,9 @@ func sendGlobalRequestWithTimeout(requester globalRequester, closeRequest func()
 		// Zero denotes an unmeasured RTT. A successful reply can arrive
 		// within the same clock tick and should still display as 0 ms.
 		return max(time.Nanosecond, time.Since(start)), nil
+	case <-ctx.Done():
+		return 0, ctx.Err()
 	case <-timer.C:
-		if closeRequest != nil {
-			_ = closeRequest()
-		}
-		return 0, fmt.Errorf("request timed out after %s", timeout)
+		return 0, fmt.Errorf("SSH keepalive timed out after %s", timeout)
 	}
 }

@@ -98,7 +98,7 @@ See [architecture](docs/architecture.md) for ownership rules and design decision
 
 ### Connection Health
 - TCP keepalive: 30s interval via net.Dialer.KeepAlive
-- SSH keepalive: each session probes every 5s with a 5s timeout
+- SSH keepalive: initial RTT, then 30s between probes with a 5s reply timeout. An outbound write without inbound SSH data for 1s can trigger an early probe, rate-limited to one early probe per 15s.
 - Connection loss: detected via keepalive failure + client.Wait() error
 - No ping-fail-count based detection (removed due to false positives)
 
