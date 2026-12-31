@@ -19,6 +19,8 @@ type appState struct {
 
 // Notice keeps display text separate from paths and other structured values.
 type Notice struct {
+	Title      string
+	Severity   components.ModalSeverity
 	Message    string
 	Fields     []components.ModalField
 	RequireAck bool
@@ -42,6 +44,9 @@ func (n *noticeState) setStatusConfirm(msg string, fields ...components.ModalFie
 
 func (n *noticeState) appendStatusError(detail string) {
 	if n.notice.RequireAck {
+		if n.notice.Severity != components.ModalDanger {
+			n.notice.Severity = components.ModalWarning
+		}
 		n.notice.Message += "\n" + detail
 		return
 	}

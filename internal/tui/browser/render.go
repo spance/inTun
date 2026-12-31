@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -20,7 +19,7 @@ func (p Frame) Render() string {
 	case layout.compact:
 		panel := p.ActivePanel()
 		label := p.Focus.label() + "  "
-		b.WriteString(theme.AccentStyle.Render(label) + theme.MutedStyle.Render(formatSFTPBreadcrumb(panel.Dir, width-len(label))))
+		b.WriteString(p.Focus.tone().Render(label) + renderBreadcrumb(panel.Dir, width-len(label), true))
 		for row := range layout.ListRows {
 			b.WriteByte('\n')
 			b.WriteString(renderSFTPEntryLine(panel.Entries, panel.Cursor.Offset+row, panel.Cursor.Index, width, true))
@@ -42,6 +41,25 @@ func (p Frame) Render() string {
 	return b.String()
 }
 
+func (s Side) tone() lipgloss.Style {
+	if s == Remote {
+		return theme.RemoteStyle
+	}
+	return theme.AccentStyle
+}
+
+func renderBreadcrumb(path string, width int, focused bool) string {
+	text := formatSFTPBreadcrumb(path, width)
+	leaf := theme.EyebrowStyle
+	if focused {
+		leaf = theme.SelectedStyle
+	}
+	if i := strings.LastIndex(text, " / "); i >= 0 {
+		return theme.MutedStyle.Render(text[:i+3]) + leaf.Render(text[i+3:])
+	}
+	return leaf.Render(text)
+}
+
 func (m Frame) renderPanel(side Side, width, height int) string {
 	panel := m.Panels[side]
 	label, dir, files, focused := side.label(), panel.Dir, panel.Entries, m.Focus == side
@@ -52,29 +70,20 @@ func (m Frame) renderPanel(side Side, width, height int) string {
 	cursor := panel.Cursor.Index
 	scroll := panel.Cursor.Offset
 	totalEntries := len(files) + 1
-	rangeText := sftpPanelRangeLabel(len(files), scroll, visibleHeight)
+	count := sftpPanelRangeLabel(len(files), scroll, visibleHeight)
 	labelStyle := theme.EyebrowStyle.Padding(0, 1)
 	countStyle := theme.MutedStyle
-	pathStyle := theme.MutedStyle
-	focusColor := theme.ColorAccent
-	if side == Remote {
-		focusColor = theme.ColorRemote
-	}
+	focusColor := side.tone().GetForeground()
 	if focused {
-		labelStyle = labelStyle.Background(focusColor).Foreground(theme.ColorPanel)
-		countStyle = countStyle.Foreground(focusColor)
-		pathStyle = theme.ShortcutStyle
+		labelStyle = theme.Badge(focusColor)
+		countStyle = side.tone()
 	}
 	titleLeft := labelStyle.Render(label)
 	countWidth := max(1, innerWidth-lipgloss.Width(titleLeft))
-	count := fmt.Sprintf("%d items · %s", len(files), rangeText)
-	if lipgloss.Width(count) >= countWidth {
-		count = rangeText
-	}
-	title := components.SplitLine(titleLeft, countStyle.Render(components.Truncate(count, countWidth-1)), innerWidth)
+	title := components.SplitLine(titleLeft, countStyle.Render(components.TruncateMiddle(count, countWidth-1)), innerWidth)
 	b.WriteString(title)
 	b.WriteString("\n")
-	b.WriteString(pathStyle.Render(formatSFTPBreadcrumb(dir, innerWidth)))
+	b.WriteString(renderBreadcrumb(dir, innerWidth, focused))
 	b.WriteString("\n")
 	columns := columnsFor(innerWidth - 4) // cursor and scroll track
 	b.WriteString(columns.header())
@@ -88,7 +97,7 @@ func (m Frame) renderPanel(side Side, width, height int) string {
 			b.WriteString(strings.Repeat(" ", innerWidth-2))
 		}
 		b.WriteByte(' ')
-		b.WriteString(renderSFTPScrollMarker(row, visibleHeight, totalEntries, scroll, focused))
+		b.WriteString(renderSFTPScrollMarker(row, visibleHeight, totalEntries, scroll, countStyle))
 	}
 	style := theme.Panel(width, height, false).BorderForeground(theme.ColorSurface)
 	if focused {
@@ -112,16 +121,13 @@ func (m Frame) renderSFTPSelectedDetail(width int) string {
 	panel := m.ActivePanel()
 	inner := max(1, width-2)
 	direction := ""
-	if _, ok := panel.Selected(); ok && inner >= 64 {
+	browsing := !m.Transferring && !m.Loading && m.Drawer.Kind == 0
+	if entry, ok := panel.Selected(); browsing && ok && (entry.IsDir || entry.Mode.IsRegular()) && inner >= 64 {
 		direction = theme.RemoteStyle.Bold(true).Render("   UPLOAD -> REMOTE")
 		if m.Focus == Remote {
 			direction = theme.AccentStyle.Bold(true).Render("   DOWNLOAD -> LOCAL")
 		}
 	}
-	body := renderSFTPSelectedDetail(m.Focus.label(), panel.Dir, panel.Entries, panel.Cursor.Index, inner-lipgloss.Width(direction)) + direction
-	return lipgloss.NewStyle().
-		Width(width).
-		Background(theme.ColorSurface).
-		Padding(0, 1).
-		Render(body)
+	body := renderSFTPSelectedDetail(m.Focus, panel.Dir, panel.Entries, panel.Cursor.Index, inner-lipgloss.Width(direction)) + direction
+	return components.Surface(" "+body+" ", width, theme.ColorSurface)
 }

@@ -46,7 +46,7 @@ func TestSFTPDirectory(t *testing.T) {
 				case "SkipSpecial":
 					a.Expect("SKIP: 3")
 					a.Send(terminal.Enter)
-					a.Expect("finished with skips", "Skipped 4 item", "OK")
+					a.Expect("SFTP "+d.verb+" with skips", d.direction, "Skipped 4 items", "OK")
 					for _, name := range []string{"cycle", "alias", "broken", "denied"} {
 						absent(t, filepath.Join(dst, name))
 					}
@@ -57,14 +57,14 @@ func TestSFTPDirectory(t *testing.T) {
 					lab.Write(t, filepath.Join(dst, "sub", "child"), old)
 					lab.Write(t, filepath.Join(src, "added-after-plan"), fresh)
 					a.Send(terminal.Enter)
-					a.Expect("finished with skips", "Skipped 1 item", "OK")
+					a.Expect("SFTP "+d.verb+" with skips", d.direction, "Skipped 1 item", "OK")
 					assertFile(t, filepath.Join(dst, "sub", "child"), old)
 					absent(t, filepath.Join(dst, "added-after-plan"))
 					assertFile(t, filepath.Join(dst, "report"), fresh)
 				case "SourceChanged":
 					lab.Write(t, filepath.Join(src, "report"), []byte("changed after approval"))
 					a.Send(terminal.Enter)
-					a.Expect("finished with skips", "Skipped 1 item", "OK")
+					a.Expect("SFTP "+d.verb+" with skips", d.direction, "Skipped 1 item", "OK")
 					assertFile(t, filepath.Join(dst, "report"), old)
 				}
 				assertFile(t, filepath.Join(dst, "only-here"), old)

@@ -12,12 +12,13 @@ import (
 )
 
 type sftpEntryView struct {
-	name     string
-	perm     string
-	meta     string
-	modified string
-	kind     string
-	isDir    bool
+	name       string
+	perm       string
+	meta       string
+	modified   string
+	kind       string
+	isDir      bool
+	executable bool
 }
 
 func sftpEntryViewAt(files []sftp.FileEntry, index int) (sftpEntryView, bool) {
@@ -34,25 +35,25 @@ func sftpEntryViewAt(files []sftp.FileEntry, index int) (sftpEntryView, bool) {
 		name += "/"
 	}
 	return sftpEntryView{
-		name:     name,
-		perm:     sftpEntryPerm(entry),
-		meta:     sftpEntryMeta(entry),
-		modified: formatSFTPModTime(entry.ModTime),
-		kind:     sftp.FileEntryKind(entry),
-		isDir:    entry.IsDir,
+		name:       name,
+		perm:       sftpEntryPerm(entry),
+		meta:       sftpEntryMeta(entry),
+		modified:   formatSFTPModTime(entry.ModTime),
+		kind:       sftp.FileEntryKind(entry),
+		isDir:      entry.IsDir,
+		executable: !entry.IsDir && entry.Mode.IsRegular() && entry.Mode.Perm()&0111 != 0,
 	}, true
 }
 
-func renderSFTPSelectedDetail(panel, dir string, files []sftp.FileEntry, cursor, width int) string {
+func renderSFTPSelectedDetail(side Side, dir string, files []sftp.FileEntry, cursor, width int) string {
+	panel := side.tone().Bold(true).Render(side.label())
 	entry, ok := sftpEntryViewAt(files, cursor)
 	if !ok {
-		return components.FitLine(theme.MutedStyle.Render(panel+" selected  -"), width)
+		return components.FitLine(panel+theme.MutedStyle.Render(" selected  -"), width)
 	}
 	if cursor == 0 {
-		line := theme.AccentStyle.Render(panel) +
-			theme.MutedStyle.Render("  parent  ") +
-			theme.ShortcutStyle.Render(components.TruncateMiddle(dir, max(8, width-22))) +
-			theme.MutedStyle.Render("  Enter open")
+		lead := panel + theme.MutedStyle.Render("  parent  ")
+		line := lead + theme.ShortcutStyle.Render(components.TruncateMiddle(side.Parent(dir), width-lipgloss.Width(lead)))
 		return components.FitLine(line, width)
 	}
 
@@ -66,13 +67,13 @@ func renderSFTPSelectedDetail(panel, dir string, files []sftp.FileEntry, cursor,
 	if entry.modified != "" {
 		parts = append(parts, entry.modified)
 	}
-	lead := theme.AccentStyle.Render(panel) + theme.MutedStyle.Render("  selected  ")
+	lead := panel + theme.MutedStyle.Render("  selected  ")
 	end := theme.MutedStyle.Render("  " + strings.Join(parts, "  "))
 	if lipgloss.Width(lead)+lipgloss.Width(end)+14 > width {
 		end = ""
 	}
 	room := width - lipgloss.Width(lead) - lipgloss.Width(end)
-	return components.SplitLine(lead+theme.SelectedStyle.Render(components.TruncateMiddle(entry.name, room)), end, width)
+	return components.SplitLine(lead+theme.SelectedStyle.Render(entry.displayName(room)), end, width)
 }
 
 func sftpEntryPerm(entry sftp.FileEntry) string {
@@ -113,8 +114,8 @@ func formatSFTPModTime(t time.Time) string {
 }
 
 func sftpPanelRangeLabel(fileCount, scroll, visible int) string {
-	if fileCount <= 0 {
-		return "0/0"
+	if fileCount+1 <= visible || (scroll == 0 && visible == 1) {
+		return components.Quantity(fileCount, "item")
 	}
 	start := scroll
 	if start < 1 {
@@ -130,10 +131,10 @@ func sftpPanelRangeLabel(fileCount, scroll, visible int) string {
 	if end > fileCount {
 		end = fileCount
 	}
-	return fmt.Sprintf("%d-%d/%d", start, end, fileCount)
+	return fmt.Sprintf("%d-%d / %s", start, end, components.Quantity(fileCount, "item"))
 }
 
-func renderSFTPScrollMarker(row, visible, total, scroll int, focused bool) string {
+func renderSFTPScrollMarker(row, visible, total, scroll int, style lipgloss.Style) string {
 	if visible <= 0 || total <= visible {
 		return " "
 	}
@@ -151,10 +152,6 @@ func renderSFTPScrollMarker(row, visible, total, scroll int, focused bool) strin
 	}
 	active := row >= trackTop && row < trackTop+trackHeight
 	if active {
-		style := theme.AccentStyle
-		if !focused {
-			style = theme.MutedStyle
-		}
 		return style.Render("┃")
 	}
 	return lipgloss.NewStyle().Foreground(theme.ColorSurface).Render("│")

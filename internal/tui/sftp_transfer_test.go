@@ -64,15 +64,16 @@ func TestFormatSFTPTransferMessages(t *testing.T) {
 		err:     fmt.Errorf("copy: %w", context.Canceled),
 		request: sftp.SyncRequest{Direction: sftp.SyncUpload, Source: "/local/file.txt", Target: "/remote/file.txt"},
 	}
-	if got := transferNotice(result).Message; got != "SFTP upload cancelled" {
+	if got := transferNotice(result).Title; got != "SFTP upload cancelled" {
 		t.Fatalf("cancel message = %q", got)
 	}
 
 	result.err = nil
 	n := transferNotice(result)
-	got := n.Message
-	if got != "SFTP upload complete" || len(n.Fields) != 2 || n.Fields[0].Value != result.request.Source || n.Fields[1].Value != result.request.Target {
-		t.Fatalf("success message = %q", got)
+	if n.Title != "SFTP upload complete" || n.Severity != components.ModalSuccess ||
+		!strings.Contains(n.Message, "LOCAL -> REMOTE") || len(n.Fields) != 2 ||
+		n.Fields[0].Value != result.request.Source || n.Fields[1].Value != result.request.Target {
+		t.Fatalf("success notice = %+v", n)
 	}
 
 	result.report = sftp.TransferReport{
@@ -82,9 +83,10 @@ func TestFormatSFTPTransferMessages(t *testing.T) {
 			{Path: "/remote/private", Reason: "permission denied"},
 		},
 	}
-	got = transferNotice(result).Message
-	if !strings.Contains(got, "finished with skips: 0 file(s) copied") || !strings.Contains(got, "Skipped 2 item(s)") || !strings.Contains(got, "/remote/link: symbolic link") {
-		t.Fatalf("success message should include skipped summary: %q", got)
+	n = transferNotice(result)
+	if n.Title != "SFTP upload with skips" || n.Severity != components.ModalWarning ||
+		!strings.Contains(n.Message, "Copied  0 files") || !strings.Contains(n.Message, "Skipped 2 items") || !strings.Contains(n.Message, "/remote/link: symbolic link") {
+		t.Fatalf("notice should include skipped summary: %+v", n)
 	}
 }
 

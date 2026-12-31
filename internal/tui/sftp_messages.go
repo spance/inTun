@@ -10,15 +10,19 @@ import (
 	"github.com/spance/intun/internal/tui/components"
 )
 
-func syncConfirmation(plan sftp.PlanSummary) components.ModalSpec {
-	source, destination, direction := "LOCAL", "REMOTE", "UPLOAD"
-	if plan.Direction == sftp.SyncDownload {
-		source, destination, direction = "REMOTE", "LOCAL", "DOWNLOAD"
+func transferLabels(request sftp.SyncRequest) (source, destination, verb string) {
+	if request.Direction == sftp.SyncDownload {
+		return "REMOTE", "LOCAL", "download"
 	}
+	return "LOCAL", "REMOTE", "upload"
+}
+
+func syncConfirmation(plan sftp.PlanSummary) components.ModalSpec {
+	source, destination, direction := transferLabels(plan.SyncRequest)
 	spec := components.ModalSpec{
 		Title:    "Confirm Directory Sync",
 		Severity: components.ModalWarning,
-		Body:     []string{source + " -> " + destination + "  " + direction},
+		Body:     []string{source + " -> " + destination + "  " + strings.ToUpper(direction)},
 		Fields: []components.ModalField{
 			{Label: "SOURCE", Value: source + "  " + plan.Source},
 			{Label: "DESTINATION", Value: destination + "  " + plan.Target},
@@ -32,7 +36,7 @@ func syncConfirmation(plan sftp.PlanSummary) components.ModalSpec {
 	if report := plan.Overwrites; report.HasOverwrites() {
 		spec.Severity = components.ModalDanger
 		spec.Actions[0].Label = "Overwrite"
-		spec.Body = append(spec.Body, fmt.Sprintf("OVERWRITE: %d existing target item(s)", report.Count))
+		spec.Body = append(spec.Body, "OVERWRITE: "+components.Quantity(report.Count, "existing target item"))
 		for _, item := range report.Items {
 			spec.Body = append(spec.Body, "- "+item.Path+": "+item.Kind)
 		}
@@ -41,34 +45,43 @@ func syncConfirmation(plan sftp.PlanSummary) components.ModalSpec {
 		}
 	}
 	if plan.Preflight.HasSkipped() {
-		spec.Body = append(spec.Body, fmt.Sprintf("SKIP: %d item(s)", plan.Preflight.SkippedCount))
+		spec.Body = append(spec.Body, "SKIP: "+components.Quantity(plan.Preflight.SkippedCount, "item"))
 	}
 	return spec
 }
 
 func transferNotice(result sftpTransferResult) Notice {
-	direction := "upload"
-	if result.request.Direction == sftp.SyncDownload {
-		direction = "download"
+	source, destination, verb := transferLabels(result.request)
+	n := Notice{
+		Title: "SFTP " + verb, Severity: components.ModalSuccess, RequireAck: true,
+		Message: source + " -> " + destination,
+		Fields: []components.ModalField{
+			{Label: "FROM", Value: result.request.Source},
+			{Label: "TO", Value: result.request.Target},
+		},
 	}
-	status := "SFTP " + direction
 	switch {
 	case errors.Is(result.err, context.Canceled):
-		return Notice{Message: status + " cancelled", RequireAck: true}
+		n.Title += " cancelled"
+		n.Severity = components.ModalWarning
 	case result.err != nil:
-		status += " failed: " + components.SafeInline(result.err.Error())
+		n.Title += " failed"
+		n.Severity = components.ModalDanger
+		n.Message += "\n" + components.SafeInline(result.err.Error())
 	case result.report.HasSkipped():
-		status += fmt.Sprintf(" finished with skips: %d file(s) copied", result.report.FilesCopied)
+		n.Title += " with skips"
+		n.Severity = components.ModalWarning
 	default:
-		status += " complete"
+		n.Title += " complete"
+	}
+	if result.err == nil || result.report.FilesCopied > 0 {
+		n.Message += "\nCopied  " + components.Quantity(result.report.FilesCopied, "file") +
+			"  ·  " + components.FormatBytes(result.report.BytesCopied)
 	}
 	if skipped := formatSkippedReport(result.report); skipped != "" {
-		status += "\n" + skipped
+		n.Message += "\n" + skipped
 	}
-	return Notice{Message: status, RequireAck: true, Fields: []components.ModalField{
-		{Label: "FROM", Value: result.request.Source},
-		{Label: "TO", Value: result.request.Target},
-	}}
+	return n
 }
 
 func formatSkippedReport(report sftp.TransferReport) string {
@@ -76,7 +89,7 @@ func formatSkippedReport(report sftp.TransferReport) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("Skipped %d item(s)", report.SkippedCount))
+	b.WriteString("Skipped " + components.Quantity(report.SkippedCount, "item"))
 	for _, item := range report.Skipped {
 		b.WriteString("\n- ")
 		b.WriteString(components.SafeInline(item.Path))

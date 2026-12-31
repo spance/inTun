@@ -59,7 +59,7 @@ func (m *Model) helpView(width int) components.ModalView {
 	lines := []string{components.ModalTitleStyle(components.ModalInfo).Render(heading)}
 	for _, item := range items[start:end] {
 		h := item.Help()
-		label := lipgloss.PlaceHorizontal(10, lipgloss.Left, theme.AccentStyle.Bold(true).Render(h.Key))
+		label := lipgloss.PlaceHorizontal(10, lipgloss.Left, theme.KeyStyle.Render(h.Key))
 		lines = append(lines, label+theme.ShortcutStyle.Render(h.Desc))
 	}
 	lines = append(lines, theme.MutedStyle.Render("Esc  Close"))

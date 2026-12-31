@@ -28,13 +28,18 @@ func (m tunnelForm) contextLine(width int) string {
 func (m tunnelForm) portView(width, height int) string {
 	lines := []string{wizardTitle("Tunnel Ports", 2, width)}
 	mode := m.Spec.Type.String() + " " + m.Spec.Protocol.String()
+	fieldWidth := min(width, 80)
 	if height >= compactHeight {
 		lines = append(lines, m.contextLine(width), "")
-	} else if m.Host.Name != "" {
+	} else if height > 8 && m.Host.Name != "" {
 		lines = append(lines, " "+theme.SelectedStyle.Render(components.TruncateMiddle(m.Host.Name, width-2)))
 	}
-	if m.step > 0 && m.Spec.LocalAddr != "" {
-		lines = append(lines, theme.MutedStyle.Render(" "+components.TruncateMiddle("Local: "+m.Spec.LocalAddr, width-2)))
+	preview := components.RouteLines(m.previewSpec(), fieldWidth-2)
+	for _, line := range preview {
+		lines = append(lines, " "+line)
+	}
+	if len(preview) == 1 && (height >= compactHeight || fieldWidth < 54) {
+		lines = append(lines, "")
 	}
 	if step, ok := m.currentTunnelInputStep(); ok {
 		label := step.label
@@ -42,13 +47,45 @@ func (m tunnelForm) portView(width, height int) string {
 			lines = append(lines, theme.AccentStyle.Render(" "+components.Truncate(label, width-2)),
 				theme.SelectedStyle.Render(" "+components.TruncateMiddle(m.input, width-3))+theme.AccentStyle.Render("_"))
 		} else {
-			fieldWidth := min(width, 80)
-			head := components.SplitLine(theme.SelectedStyle.Render(components.Truncate(label, fieldWidth-len(mode)-8)), theme.AccentStyle.Render(mode), fieldWidth-4)
+			room := fieldWidth - len(mode) - 6
+			if len(label) > room {
+				label, _, _ = strings.Cut(label, " (")
+			}
+			head := components.SplitLine(theme.SelectedStyle.Render(components.Truncate(label, room)), theme.AccentStyle.Render(mode), fieldWidth-4)
 			value := theme.ShortcutStyle.Render(components.TruncateMiddle(m.input, fieldWidth-5)) + theme.AccentStyle.Render("_")
 			lines = append(lines, theme.Panel(fieldWidth, 4, true).Render(head+"\n"+value))
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Preview the committed field, the current edit and any pending prefill.
+// Invalid or cleared edits never fall back to an earlier saved value.
+func (m tunnelForm) previewSpec() session.ForwardSpec {
+	spec := m.Spec
+	saved, hasDefault := m.recentMapping(spec.Type, spec.Protocol)
+	for i, step := range m.tunnelInputSteps() {
+		if i < m.step {
+			continue
+		}
+		value := m.input
+		if i > m.step {
+			if !hasDefault {
+				continue
+			}
+			value = step.defaultValue(saved)
+		}
+		addr, err := session.ParseForwardAddress(value, session.ForwardAddressOptions{AllowHost: step.allowHost})
+		if err != nil {
+			addr = ""
+		}
+		if step.target == tunnelInputLocal {
+			spec.LocalAddr = addr
+		} else {
+			spec.RemoteAddr = addr
+		}
+	}
+	return spec
 }
 
 func tunnelTypeItems() []typeItem {
@@ -73,7 +110,7 @@ func (m tunnelForm) typeView(width, height int) string {
 	for i := m.cursor.Offset; i < end; i++ {
 		item := items[i]
 		selected := i == m.cursor.Index
-		b.WriteString(choiceRow(m.typeTitle(item, width-4, selected), item.desc, width, selected))
+		b.WriteString(choiceRow(m.typeTitle(item, width-4, selected), item.desc, "", width, selected))
 	}
 	return b.String()
 }
@@ -86,18 +123,9 @@ func (m tunnelForm) typeTitle(item typeItem, width int, selected bool) string {
 	if !ok || room < 22 { // Two nine-cell endpoints and a four-cell arrow.
 		return title
 	}
-	value := components.TruncateMiddle(recent.LocalAddr, room)
-	if item.t != session.Dynamic {
-		listen, target := recent.LocalAddr, recent.RemoteAddr
-		if item.t == session.Remote {
-			listen, target = target, listen
-		}
-		listen, target = components.FitEndpoints(listen, target, room-4)
-		value = listen + " -> " + target
-	}
-	tag, address := theme.MutedStyle, theme.MutedStyle
+	tag := theme.MutedStyle
 	if selected {
-		tag, address = theme.AccentStyle, theme.ShortcutStyle
+		tag = theme.AccentStyle
 	}
-	return components.SplitLine(title, tag.Render(label)+address.Render(value), width)
+	return components.SplitLine(title, tag.Render(label)+components.RecentRoute(recent, room), width)
 }

@@ -147,6 +147,6 @@ func renderProgressBar(pct float64, width int) string {
 	if filled > width {
 		filled = width
 	}
-	bar := theme.SuccessStyle.Render(strings.Repeat("━", filled)) + theme.MutedStyle.Render(strings.Repeat("━", width-filled))
+	bar := theme.AccentStyle.Render(strings.Repeat("━", filled)) + theme.LineStyle.Render(strings.Repeat("━", width-filled))
 	return bar
 }

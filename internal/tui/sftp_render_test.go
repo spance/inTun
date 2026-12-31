@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -12,14 +13,32 @@ import (
 
 func TestViewSFTPShortcuts(t *testing.T) {
 	m := newTestModelWithTunnel()
+	defer m.Close()
 	m.screen = components.ScreenSFTP
-	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "test.txt", IsDir: false}}
-	m.files.Panels[browser.Remote].Entries = []sftp.FileEntry{{Name: "remote.txt", IsDir: false}}
-	output := m.View().Content
-	clean := stripANSI(output)
-	for _, s := range []string{"Open", "Sync", "Sync Dir", "Rename", "Preview", "Close"} {
-		if !strings.Contains(clean, s) {
-			t.Errorf("SFTP view should contain shortcut '%s'", s)
+	m.resize(132, 24)
+	for _, side := range []browser.Side{browser.Local, browser.Remote} {
+		m.files.Focus = side
+		panel := m.files.ActivePanel()
+		panel.Entries = []sftp.FileEntry{{Name: "docs", IsDir: true}, {Name: "test.txt"}, {Name: "link", Mode: os.ModeSymlink}}
+		verb := map[browser.Side]string{browser.Local: "Upload", browser.Remote: "Download"}[side]
+		for index, tc := range []struct{ want, absent []string }{
+			{[]string{"Parent"}, []string{"Open", verb, "Preview", "Rename"}},
+			{[]string{"Open", verb + " Dir", "Rename"}, []string{"Preview", "Parent"}},
+			{[]string{verb, "Preview", "Rename"}, []string{"Open", " Dir", "Parent"}},
+			{[]string{"Rename"}, []string{verb, "Open", "Preview", "Parent"}},
+		} {
+			panel.Cursor.Index = index
+			footer := stripANSI(m.renderShortcuts(m.list.Frame()))
+			for _, label := range append(tc.want, "Close", "Switch", "Navigate") {
+				if !strings.Contains(footer, label) {
+					t.Errorf("missing %q in %q", label, footer)
+				}
+			}
+			for _, label := range tc.absent {
+				if strings.Contains(footer, label) {
+					t.Errorf("unexpected %q in %q", label, footer)
+				}
+			}
 		}
 	}
 }

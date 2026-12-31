@@ -97,7 +97,7 @@ func TestSFTPFile(t *testing.T) {
 					}
 				}
 				if action != "Cancel" {
-					a.Expect("Notice", "SFTP "+d.verb+" complete", "OK")
+					a.Expect("SFTP "+d.verb+" complete", d.direction, "Copied  1 file", "OK")
 					a.Dismiss(terminal.Enter)
 					assertFile(t, dst, data)
 				}

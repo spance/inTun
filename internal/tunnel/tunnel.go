@@ -45,6 +45,7 @@ type Snapshot struct {
 	Error         string
 	Failure       *session.Failure
 	CreatedAt     time.Time
+	AttemptAt     time.Time // Start of the current attempt, including a manual restart.
 	UploadBytes   int64
 	DownloadBytes int64
 	UploadSpeed   int64
@@ -64,6 +65,7 @@ type Tunnel struct {
 	conn         session.Connection
 	failure      *session.Failure
 	createdAt    time.Time
+	attemptAt    time.Time
 	upload       trafficMeter
 	download     trafficMeter
 	latency      time.Duration
@@ -119,6 +121,7 @@ func (t *Tunnel) Snapshot() Snapshot {
 		Error:         failure.Error(),
 		Failure:       failure,
 		CreatedAt:     t.createdAt,
+		AttemptAt:     t.attemptAt,
 		UploadBytes:   t.upload.total,
 		DownloadBytes: t.download.total,
 		UploadSpeed:   t.upload.rate,

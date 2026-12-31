@@ -5,7 +5,6 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/sftp"
 	"github.com/spance/intun/internal/tui/browser"
 	"github.com/spance/intun/internal/tui/components"
@@ -36,7 +35,7 @@ type fileTransfer struct {
 func newFileBrowser() fileBrowser {
 	return fileBrowser{spinner: spinner.New(
 		spinner.WithSpinner(spinner.MiniDot),
-		spinner.WithStyle(lipgloss.NewStyle().Foreground(theme.ColorAccent)),
+		spinner.WithStyle(theme.AccentStyle),
 	)}
 }
 

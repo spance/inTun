@@ -50,16 +50,25 @@ func (c fileColumns) cells(mode, size, modified string) string {
 	return b.String()
 }
 
+func (entry sftpEntryView) displayName(width int) string {
+	if dot := strings.LastIndexByte(entry.name, '.'); !entry.isDir && dot > 0 {
+		return components.TruncateSuffix(entry.name, width, lipgloss.Width(entry.name[dot:]))
+	}
+	return components.TruncateMiddle(entry.name, width)
+}
+
 func (c fileColumns) row(entry sftpEntryView, selected, focused bool) string {
-	name := components.FitLine(components.TruncateMiddle(entry.name, c.name), c.name)
+	name := components.FitLine(entry.displayName(c.name), c.name)
 	meta := c.cells(entry.perm, entry.meta, entry.modified)
 	if selected && focused {
-		return theme.SelectedStyle.Background(theme.ColorPanelHi).Render("› " + name + meta)
+		return theme.FocusStyle.Render("› " + name + meta)
 	}
 	style := theme.ShortcutStyle
 	switch {
 	case entry.isDir:
 		style = theme.DirStyle.Bold(true)
+	case entry.executable:
+		style = theme.SuccessStyle
 	case entry.kind == "symbolic link":
 		style = theme.RemoteStyle
 	case entry.kind == "named pipe" || entry.kind == "socket" || entry.kind == "device file":

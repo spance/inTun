@@ -27,8 +27,10 @@ func TestVisual(t *testing.T) {
 		width, height int
 	}{
 		{"notice", 32, 8},
+		{"report", 80, 18},
 		{"hosts", 80, 24},
 		{"types", 120, 24},
+		{"ports", 80, 18},
 		{"focused", 80, 24},
 		{"tunnels", 120, 30},
 		{"files", 160, 40},
@@ -43,11 +45,20 @@ func TestVisual(t *testing.T) {
 			switch tc.name {
 			case "notice":
 				m.setStatusConfirm("Upload complete", components.ModalField{Label: "TO", Value: "/data/archive.txt"})
+			case "report":
+				m.notice = transferNotice(sftpTransferResult{
+					request: sftp.SyncRequest{Direction: sftp.SyncDownload, Source: "/data/docs", Target: "/workspace/docs"},
+					report: sftp.TransferReport{FilesCopied: 12, BytesCopied: 3 << 20,
+						SkippedCount: 1, Skipped: []sftp.SkippedItem{{Path: "latest", Reason: "symbolic link"}}},
+				})
 			case "hosts":
 				m = updateModel(m, keyMsg("c"))
-			case "types":
+			case "types", "ports":
 				m.create = recentRemoteWizard()
 				m = updateModel(updateModel(m, keyMsg("c")), keyEnter())
+				if tc.name == "ports" {
+					m = updateModel(updateModel(m, keyEnter()), keyEnter())
+				}
 			case "files", "focused":
 				m.screen, m.files.hostLabel = components.ScreenSFTP, "test@edge.example.com:22"
 				m.files.Panels[browser.Local] = browser.Panel{Dir: "/workspace", Entries: []sftp.FileEntry{

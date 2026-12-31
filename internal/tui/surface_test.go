@@ -4,10 +4,78 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/spance/intun/internal/session"
+	"github.com/spance/intun/internal/tui/components"
 	"github.com/spance/intun/internal/tui/theme"
+	"github.com/spance/intun/internal/tui/tunnels"
+	"github.com/spance/intun/internal/tunnel"
 )
+
+func TestTunnelColorHierarchy(t *testing.T) {
+	item := tunnel.Snapshot{ID: 1, Name: "edge", Status: tunnel.StatusRunning, LatencyKnown: true,
+		Forward: session.ForwardSpec{Type: session.Local, LocalAddr: "8080", RemoteAddr: "[::1]:443"}}
+	for rtt, tone := range map[int]color.Color{9: theme.ColorMuted, 180: theme.ColorWarning, 650: theme.ColorDanger} {
+		item.Latency = time.Duration(rtt) * time.Millisecond
+		list := tunnels.New(&listControlsStub{items: []tunnel.Snapshot{item}})
+		lines := strings.Split(list.View(list.Frame(), 120, 16), "\n")
+		assertCellColors(t, lines[2], "Running", theme.ColorPanel, theme.ColorSuccess)
+		assertCellColors(t, lines[2], "RTT", tone, nil)
+		assertCellColors(t, lines[3], "[::1]", theme.ColorMuted, nil)
+		assertCellColors(t, lines[3], "443", theme.ColorSelected, nil)
+		assertCellColors(t, lines[3], "REMOTE", theme.ColorRemote, nil)
+	}
+}
+
+func assertCellColors(t *testing.T, line, needle string, fg, bg color.Color) {
+	t.Helper()
+	prefix, _, found := strings.Cut(stripANSI(line), needle)
+	if !found {
+		t.Fatalf("missing %q in %q", needle, stripANSI(line))
+	}
+	canvas := lipgloss.NewCanvas(lipgloss.Width(line), 1).Compose(lipgloss.NewLayer(line))
+	cell := canvas.CellAt(lipgloss.Width(prefix), 0)
+	same := func(a, b color.Color) bool {
+		if a == nil || b == nil {
+			return a == nil && b == nil
+		}
+		return color.RGBAModel.Convert(a) == color.RGBAModel.Convert(b)
+	}
+	if !same(cell.Style.Fg, fg) || !same(cell.Style.Bg, bg) {
+		t.Fatalf("%q: fg/bg %v/%v, want %v/%v", needle, cell.Style.Fg, cell.Style.Bg, fg, bg)
+	}
+}
+
+func styledLine(t *testing.T, view, needle string) string {
+	t.Helper()
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(stripANSI(line), needle) {
+			return line
+		}
+	}
+	t.Fatalf("missing %q in:\n%s", needle, stripANSI(view))
+	return ""
+}
+
+func TestModalColorsStayInsideBadges(t *testing.T) {
+	for severity, tone := range map[components.ModalSeverity]color.Color{
+		components.ModalInfo: theme.ColorAccent, components.ModalSuccess: theme.ColorSuccess,
+		components.ModalWarning: theme.ColorWarning, components.ModalDanger: theme.ColorDanger,
+	} {
+		modal := components.RenderModalSpec(60, components.ModalSpec{
+			Title: "Result", Severity: severity, Body: []string{"Summary"},
+			Actions: []components.ModalAction{{Key: "Enter", Label: "OK"}},
+		}).Fit(8, 0)
+		title := styledLine(t, modal.Content, "Result")
+		assertCellColors(t, title, "Result", theme.ColorPanel, tone)
+		assertCellColors(t, title, "│", theme.ColorAccent, nil)
+		actions := styledLine(t, modal.Content, "[Enter]")
+		assertCellColors(t, actions, "[Enter]", theme.ColorAccent, theme.ColorPanelHi)
+		assertCellColors(t, actions, "OK", theme.ColorText, nil)
+	}
+}
 
 // Text fixtures discard ANSI resets. Read the final cells so that a hole
 // between two correctly styled strings is a regression too.
@@ -68,4 +136,23 @@ func TestWizardChoiceBackground(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestWizardSearchPreservesLabelAndFocus(t *testing.T) {
+	m := newTestModel(nil)
+	defer m.Close()
+	m.create = recentRemoteWizard()
+	m.resize(80, 24)
+	for _, key := range []string{"c", "/", "d", "G"} {
+		m = updateModel(m, keyMsg(key))
+	}
+	view := m.View().Content
+	y := lineIndex(stripANSI(view), "› edge.example.com")
+	if y < 0 {
+		t.Fatal(stripANSI(view))
+	}
+	line := strings.Split(view, "\n")[y]
+	assertCellColors(t, line, "dg", theme.ColorAccent, theme.ColorPanelHi)
+	assertCellColors(t, line, "lab", theme.ColorPanel, theme.ColorWarning)
+	assertRowBackground(t, line, 80, theme.ColorPanelHi, theme.ColorWarning)
 }

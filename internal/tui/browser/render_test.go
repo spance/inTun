@@ -39,7 +39,7 @@ func TestRenderSFTPPanelSplitsTitleAndPath(t *testing.T) {
 	labelLine := -1
 	pathLine := -1
 	for i, line := range lines {
-		if strings.Contains(line, "LOCAL") && strings.Contains(line, "1 items") {
+		if strings.Contains(line, "LOCAL") && strings.Contains(line, "1 item") {
 			labelLine = i
 		}
 		if strings.Contains(line, "path") && strings.Contains(line, "intun") {
@@ -55,8 +55,8 @@ func TestRenderSFTPPanelSplitsTitleAndPath(t *testing.T) {
 	if labelLine == pathLine {
 		t.Fatalf("panel path should be on a dedicated line, got:\n%s", clean)
 	}
-	if !strings.Contains(clean, "1-1/1") {
-		t.Fatalf("panel range should count real entries, not parent row:\n%s", clean)
+	if strings.Contains(clean, "1-1") || strings.Contains(clean, "1 items") {
+		t.Fatalf("short panels should show a single count:\n%s", clean)
 	}
 }
 
@@ -70,6 +70,16 @@ func TestRenderSFTPEntryLineUsesSubtleCursorAndParentPath(t *testing.T) {
 	}
 	if strings.Contains(clean, "/ ..") {
 		t.Fatalf("entry line should not use old directory marker column: %q", clean)
+	}
+}
+
+func TestEntryNameKeepsExtension(t *testing.T) {
+	entry := sftpEntryView{name: "部署-preview.longext"}
+	for _, width := range []int{13, 14, 16} {
+		got := entry.displayName(width)
+		if lipgloss.Width(got) > width || !strings.HasPrefix(got, "部") || !strings.HasSuffix(got, ".longext") {
+			t.Fatalf("filename %q at width %d", got, width)
+		}
 	}
 }
 
@@ -105,7 +115,7 @@ func TestRenderSFTPPanelShowsInternalScrollMarker(t *testing.T) {
 	m.Panels[Local].Entries = files
 	m.Panels[Local].Dir = "/tmp"
 	clean := ansi.Strip(m.renderPanel(Local, 52, 10))
-	if !strings.Contains(clean, "┃") {
+	if !strings.Contains(clean, "┃") || !strings.Contains(clean, "6-10 / 20 items") {
 		t.Fatalf("long SFTP panel should render an internal scroll marker:\n%s", clean)
 	}
 	for _, line := range strings.Split(clean, "\n") {

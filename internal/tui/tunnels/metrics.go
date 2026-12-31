@@ -3,6 +3,7 @@ package tunnels
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/tui/components"
@@ -23,14 +24,29 @@ type tunnelMetrics struct {
 func metricsFor(t tunnel.Snapshot, width int) tunnelMetrics {
 	var m tunnelMetrics
 	if t.LatencyKnown {
-		m.latency = theme.MutedStyle.Render(fmt.Sprintf("RTT %dms", t.Latency.Milliseconds()))
+		m.latency = latencyStyle(t.Latency).Render(fmt.Sprintf("RTT %dms", t.Latency.Milliseconds()))
 	}
 	col := min(metricWidth, (width-len(metricGap))/2)
-	m.rates = metricField("↑ ", t.UploadSpeed, "/s", theme.AccentStyle, col) + metricGap +
-		metricField("↓ ", t.DownloadSpeed, "/s", theme.RemoteStyle, col)
-	m.totals = metricField("TX", t.UploadBytes, "  ", theme.AccentStyle, col) + metricGap +
-		metricField("RX", t.DownloadBytes, "  ", theme.RemoteStyle, col)
+	tx, rx := theme.AccentStyle, theme.RemoteStyle
+	if t.Status != tunnel.StatusRunning {
+		tx, rx = theme.MutedStyle, theme.MutedStyle
+	}
+	m.rates = metricField("↑ ", t.UploadSpeed, "/s", tx, col) + metricGap +
+		metricField("↓ ", t.DownloadSpeed, "/s", rx, col)
+	m.totals = metricField("TX", t.UploadBytes, "  ", tx, col) + metricGap +
+		metricField("RX", t.DownloadBytes, "  ", rx, col)
 	return m
+}
+
+func latencyStyle(rtt time.Duration) lipgloss.Style {
+	switch {
+	case rtt >= 500*time.Millisecond:
+		return theme.DangerStyle
+	case rtt >= 150*time.Millisecond:
+		return theme.WarningStyle
+	default:
+		return theme.MutedStyle
+	}
 }
 
 // Both rows reserve two cells for the label and four for the unit. The

@@ -8,6 +8,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Quantity is used for regular English plurals in counts and reports.
+func Quantity(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(n) + " " + noun
+}
+
 // SafeInline turns untrusted text into a single printable terminal line.
 func SafeInline(value string) string {
 	return sanitizeDisplayText(value, false)

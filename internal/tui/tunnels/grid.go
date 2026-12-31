@@ -61,13 +61,15 @@ func (g tunnelGrid) heading() string {
 func (g tunnelGrid) row(t tunnel.Snapshot, selected bool) string {
 	marker, style := "  ", theme.ShortcutStyle
 	if selected {
-		marker, style = theme.AccentStyle.Bold(true).Render("› "), theme.SelectedStyle
+		marker, style = theme.CursorStyle.Render("› "), theme.SelectedStyle
+	} else if t.Status == tunnel.StatusStopped {
+		style = theme.MutedStyle
 	}
 	id := fmt.Sprintf("#%d ", t.ID)
 	name := id + components.TruncateMiddle(t.Name, g.name-len(id)-1)
 	state := lipgloss.NewStyle().Foreground(statusColor(t.Status)).Bold(selected).Render(t.Status.String())
 	line := marker + style.Render(components.FitLine(name, g.name)) + components.FitLine(state, 12)
-	route := routeLines(t, g.route)
+	route := components.RouteLines(t.Forward, g.route)
 	if g.rowHeight > 1 {
 		return line + "\n  " + strings.Join(route, "\n  ") + strings.Repeat("\n", g.rowHeight-1-len(route))
 	}
@@ -77,7 +79,7 @@ func (g tunnelGrid) row(t tunnel.Snapshot, selected bool) string {
 		if t.LatencyKnown {
 			value = fmt.Sprintf("%dms", t.Latency.Milliseconds())
 		}
-		line += theme.MutedStyle.Render(lipgloss.PlaceHorizontal(10, lipgloss.Right, value))
+		line += latencyStyle(t.Latency).Render(lipgloss.PlaceHorizontal(10, lipgloss.Right, value))
 	}
 	if g.speeds {
 		line += "  " + metricsFor(t, metricPairWidth).rates

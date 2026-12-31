@@ -5,11 +5,32 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/spance/intun/internal/session"
 	"github.com/spance/intun/internal/testutil"
 )
+
+func TestRestartResetsAttemptTimeButNotCreationTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager := newTestManager(testutil.NewMockExecutor())
+		defer manager.StopAll()
+		tun, err := manager.Create(localMapping("edge", &session.SSHConfig{Host: "example.com"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := tun.Snapshot()
+		time.Sleep(time.Minute)
+		if err := manager.Restart(tun.ID()); err != nil {
+			t.Fatal(err)
+		}
+		after := tun.Snapshot()
+		if after.AttemptAt.Sub(before.AttemptAt) != time.Minute || !before.CreatedAt.Equal(after.CreatedAt) {
+			t.Fatalf("restart: created %v, attempted %v", after.CreatedAt, after.AttemptAt)
+		}
+	})
+}
 
 func TestDeleteRejectsLateConnectionResult(t *testing.T) {
 	started := make(chan struct{})

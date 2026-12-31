@@ -16,6 +16,23 @@ the other. A deferred refresh waits for pending navigation.
 | components | Input bindings, cell measurement, text sanitizing, selection, masked dialogs |
 | theme | Palette and terminal styles |
 
+## Reading the screen
+
+- [Route rendering](../../internal/tui/components/route.go) is shared by the
+  wizard and both tunnel layouts. Fit the plain endpoints first; the listener
+  always comes first, including Remote forwards. The live preview reads the
+  draft without committing it or authorizing a bind.
+- Connection time starts at the latest attempt, not row creation. The traffic
+  graph shows combined TX and RX rates, scaled to the visible peak using a
+  square root. Blank cells have no measurement; dots mean measured zero.
+  Wide terminals stretch the 120-sample history without inventing samples.
+- SFTP commands follow the selected entry and focused side. The result dialog
+  instead follows the original request: changing focus during a transfer must
+  not reverse the displayed direction. Keep the outcome and acknowledgement
+  visible when the details scroll.
+- Text fixtures record geometry. Use [cell assertions](../../internal/tui/surface_test.go)
+  for colors, including the cells after an inline badge or a selected row.
+
 ## Adding an action
 
 1. Resolve the owning [input layer](../../internal/tui/keys.go). From front to

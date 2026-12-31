@@ -137,13 +137,7 @@ func renderTopBar(width int, title, mode, version string) string {
 		Background(theme.ColorSurface).
 		Foreground(theme.ColorMuted).
 		Padding(0, 1)
-	modeStyle := lipgloss.NewStyle().
-		Background(theme.ColorAccent).
-		Foreground(theme.ColorPanel).
-		Bold(true).
-		Padding(0, 1)
-
-	modePill := modeStyle.Render(components.Truncate(mode, max(1, width/4)))
+	modePill := theme.Badge(theme.ColorAccent).Render(components.Truncate(mode, max(1, width/4)))
 	versionPill := ""
 	if width >= 48 && version != "" {
 		versionPill = versionStyle.Render(components.Truncate(version, 16))

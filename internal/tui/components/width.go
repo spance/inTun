@@ -33,6 +33,12 @@ func TruncateMiddle(s string, max int) string {
 	return truncateMiddle(s, max, 0)
 }
 
+// TruncateSuffix protects a meaningful suffix (for example a file extension)
+// while still reserving a recognizable prefix on narrow terminals.
+func TruncateSuffix(s string, width, suffix int) string {
+	return truncateMiddle(s, width, min(suffix, max(0, width-5)))
+}
+
 // FitEndpoints shares a cell budget between two addresses, preserving up to
 // six trailing cells (a colon and a five-digit port) on each side.
 func FitEndpoints(listen, target string, width int) (string, string) {

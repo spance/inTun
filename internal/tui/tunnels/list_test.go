@@ -160,8 +160,25 @@ func TestTrafficFlowUsesOnlyVisibleHistory(t *testing.T) {
 	history[0] = 1 << 40
 	history[18], history[19], history[20] = 32*1024, 48*1024, 64*1024
 	got := ansi.Strip(renderTrafficFlow(history, 20))
-	if want := strings.Repeat("·", 17) + "▄▆█"; got != want {
+	if want := strings.Repeat("·", 17) + "▅▇█"; got != want {
 		t.Fatalf("flow=%q, want %q", got, want)
+	}
+}
+
+func TestFlowSeparatesIdleFromMissingAndScalesSmallBursts(t *testing.T) {
+	line := ansi.Strip(renderTrafficFlow([]int64{-1, 0, 100, 400, 1600}, 240))
+	if want := strings.Repeat(" ", 232) + "··▂▂▄▄██"; line != want {
+		t.Fatalf("wide flow = %q", line)
+	}
+	if got := ansi.Strip(renderTrafficFlow(nil, 80)); strings.TrimSpace(got) != "" {
+		t.Fatalf("invented samples: %q", got)
+	}
+}
+
+func TestConnectingProgressUsesStableCells(t *testing.T) {
+	first, second := connectingLine(2*time.Second), connectingLine(2500*time.Millisecond)
+	if first == second || lipgloss.Width(first) != lipgloss.Width(second) || !strings.Contains(ansi.Strip(second), "2s elapsed") {
+		t.Fatalf("connecting indicator: %q then %q", first, second)
 	}
 }
 

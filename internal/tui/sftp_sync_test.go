@@ -78,7 +78,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 	m.files.Panels[browser.Local].Entries = []sftp.FileEntry{{Name: "file"}}
 	updated, cmd := m.Update(keyMsg("s"))
 	m = runCommandChain(t, updated.(Model), cmd)
-	if m.files.pending != nil || !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") || len(m.files.Panels[browser.Remote].Entries) != 1 {
+	if m.files.pending != nil || !m.notice.RequireAck || !strings.Contains(m.notice.Title, "upload complete") || len(m.files.Panels[browser.Remote].Entries) != 1 {
 		t.Fatalf("new file should transfer directly and refresh: %q remote=%+v", m.notice.Message, m.files.Panels[browser.Remote].Entries)
 	}
 	m = updateModel(m, keyEnter())
@@ -112,7 +112,7 @@ func TestSFTPFileSyncRoundTripAndOverwriteDecisions(t *testing.T) {
 		t.Fatal("approval did not dispatch the pending download")
 	}
 	m = runCommandChain(t, m, cmd)
-	if got, err := os.ReadFile(path); err != nil || string(got) != "original" || !m.notice.RequireAck || !strings.Contains(m.notice.Message, "download complete") {
+	if got, err := os.ReadFile(path); err != nil || string(got) != "original" || !m.notice.RequireAck || !strings.Contains(m.notice.Title, "download complete") {
 		t.Fatalf("download: %q err=%v result=%q", got, err, m.notice.Message)
 	}
 }
@@ -139,7 +139,7 @@ func TestSFTPDirectoryPlanConfirmationAndStaleResults(t *testing.T) {
 	}
 	updated, cmd = m.Update(keyEnter())
 	m = runCommandChain(t, updated.(Model), cmd)
-	if !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") {
+	if !m.notice.RequireAck || !strings.Contains(m.notice.Title, "upload complete") {
 		t.Fatal(m.notice.Message)
 	}
 	if files, err := m.files.client.ReadRemoteDir(t.Context(), "remote/dir"); err != nil || len(files) != 0 {

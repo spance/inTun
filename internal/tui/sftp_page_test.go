@@ -206,7 +206,7 @@ func TestFilePageRefreshWaitsForNavigation(t *testing.T) {
 			t.Fatal("expected a single deferred refresh")
 		}
 		page.update(refresh())
-		if !m.notice.RequireAck || !strings.Contains(m.notice.Message, "upload complete") {
+		if !m.notice.RequireAck || !strings.Contains(m.notice.Title, "upload complete") {
 			t.Fatalf("lost transfer notice: %q", m.notice.Message)
 		}
 		if fail {

@@ -11,6 +11,10 @@
   permission handling and reports for skipped entries.
 - Add detailed and compact tunnel views, contextual help, responsive SFTP
   listings and scrollable confirmations.
+- Preview mappings while editing, highlight host matches and ports, show
+  connection elapsed time and distinguish idle traffic from missing samples.
+- Adapt SFTP shortcuts to the selection and show transfer direction, copied
+  files, skipped entries and failures in acknowledged result dialogs.
 - Let cancelled SFTP transfers clean up staged files before closing the driver.
 - Report remote UDP bind failures separately from a missing relay.
 - Reduce routine SSH probes to once every 30 seconds. Check sooner when

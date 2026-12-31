@@ -1,6 +1,6 @@
 01  inTun  test@edge.example.com:22  v1.0.0-test ──────────────────────────────────────────────────────────────────────────────────────────────────────────── SFTP
 02 ╭─────────────────────────────────────────────────────────────────────────────╮ ╭──────────────────────────────────────────────────────────────────────────────╮
-03 │  LOCAL                                                      1 items · 1-1/1 │ │  REMOTE                                                      2 items · 1-2/2 │
+03 │  LOCAL                                                               1 item │ │  REMOTE                                                              2 items │
 04 │ / workspace                                                                 │ │ / data                                                                       │
 05 │   Name                                 Mode              Size    Modified   │ │   Name                                  Mode              Size    Modified   │
 06 │   ../                                                                       │ │   ../                                                                        │
@@ -9,4 +9,4 @@
 09 │                                                                             │ │                                                                              │
 38 ╰─────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────╯
 39  REMOTE  selected  archive.txt                                                                       file  -rw-r--r--  4.00 KB  07-09 10:11   DOWNLOAD -> LOCAL
-40   Enter  Open   Tab  Switch   ↑↓  Navigate   s  Sync   r  Sync Dir   n  Rename   v  Preview                                                  ?  Help   q  Close
+40   s  Download   v  Preview   n  Rename   Tab  Switch   ↑↓  Navigate                                                                          ?  Help   q  Close

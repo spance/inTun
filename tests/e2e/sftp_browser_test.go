@@ -44,7 +44,9 @@ func TestSFTPBrowser(t *testing.T) {
 						a.Expect("Preview", "[binary")
 					}
 					a.Send(terminal.Esc)
-					a.Until("preview closed", func(screen string) bool { return strings.Contains(screen, "Sync Dir") })
+					a.Until("preview closed", func(screen string) bool {
+						return strings.Contains(screen, "Rename") && !strings.Contains(screen, "Close Preview")
+					})
 				case "Rename":
 					a.Rename("new.txt")
 					a.Expect("› new.txt", "selected")

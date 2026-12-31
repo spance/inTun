@@ -23,6 +23,7 @@ const (
 	ModalInfo ModalSeverity = iota
 	ModalWarning
 	ModalDanger
+	ModalSuccess
 )
 
 // ModalField keeps labels separate from potentially long, untrusted values.
@@ -151,8 +152,8 @@ func RenderModalSpec(width int, spec ModalSpec) ModalView {
 			cancel, _, _ := strings.Cut(parts[1], " ")
 			actions = parts[0] + "  " + cancel
 		}
+		actions = theme.ShortcutStyle.Render(actions)
 	}
-	actions = theme.ShortcutStyle.Render(actions)
 	lines := append([]string{title, ""}, rows...)
 	if actions != "" {
 		lines = append(lines, "", actions)
@@ -182,7 +183,9 @@ func (v ModalView) Fit(height, offset int) ModalView {
 	width := v.Width - 4
 	title := v.title
 	if len(v.rows) > n {
-		hint := theme.AccentStyle.Render(" ↑↓")
+		// The title badge already includes a trailing cell. At 32 columns
+		// an extra space would truncate the outcome ("with skips").
+		hint := theme.AccentStyle.Render("↑↓")
 		title = SplitLine(title, hint, width)
 	}
 	lines := append([]string{FitLine(title, width)}, v.rows[start:end]...)
@@ -194,23 +197,21 @@ func (v ModalView) Fit(height, offset int) ModalView {
 // ModalTitleStyle chooses a title badge by severity.
 func ModalTitleStyle(severity ModalSeverity) lipgloss.Style {
 	bg := theme.ColorAccent
-	if severity == ModalWarning {
+	switch severity {
+	case ModalWarning:
 		bg = theme.ColorWarning
-	}
-	if severity == ModalDanger {
+	case ModalDanger:
 		bg = theme.ColorDanger
+	case ModalSuccess:
+		bg = theme.ColorSuccess
 	}
-	return lipgloss.NewStyle().
-		Background(bg).
-		Foreground(theme.ColorPanel).
-		Bold(true).
-		Padding(0, 1)
+	return theme.Badge(bg)
 }
 
 func renderModalActions(actions []ModalAction) string {
 	parts := make([]string, 0, len(actions))
 	for _, action := range actions {
-		parts = append(parts, "["+SafeInline(action.Key)+"] "+SafeInline(action.Label))
+		parts = append(parts, theme.KeyStyle.Render("["+SafeInline(action.Key)+"]")+" "+theme.ShortcutStyle.Render(SafeInline(action.Label)))
 	}
 	return strings.Join(parts, "    ")
 }

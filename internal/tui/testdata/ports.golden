@@ -1,0 +1,9 @@
+01  inTun  Interactive SSH Tunnel  v1.0.0-test ────────────────────────────── PORT
+03  Tunnel Ports                                         1 Host / 2 Type / 3 Ports
+04  test@edge.example.com:22
+06  REMOTE 127.0.0.1:1080 -> LOCAL 127.0.0.1:20112
+08 ╭──────────────────────────────────────────────────────────────────────────────╮
+09 │ Remote Listen (host:port or port)                                 Remote TCP │
+10 │ 127.0.0.1:1080_                                                              │
+11 ╰──────────────────────────────────────────────────────────────────────────────╯
+18  Enter Confirm  Ctrl+U Clear                                           Esc Back

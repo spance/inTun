@@ -13,7 +13,7 @@ import (
 )
 
 func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) string {
-	border := theme.ColorRule
+	border := theme.ColorIdleBorder
 	if t.Status == tunnel.StatusError {
 		border = theme.ColorDangerDim
 	}
@@ -35,7 +35,7 @@ func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) str
 		routeWidth -= metricPairWidth + 2
 	}
 	lines := []string{tunnelHeading(t, metrics, inner, focused, wide)}
-	route := routeLines(t, routeWidth)
+	route := components.RouteLines(t.Forward, routeWidth)
 	if wide {
 		route[0] = components.SplitLine(route[0], metrics.totals, inner)
 	}
@@ -62,7 +62,7 @@ func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) str
 func tunnelHeading(t tunnel.Snapshot, metrics tunnelMetrics, width int, focused, wide bool) string {
 	badge := lipgloss.NewStyle().Foreground(statusColor(t.Status)).Bold(true).Padding(0, 1)
 	if focused {
-		badge = badge.Foreground(theme.ColorPanel).Background(statusColor(t.Status))
+		badge = theme.Badge(statusColor(t.Status))
 	}
 	status := badge.Render(t.Status.String())
 	right := status
@@ -73,71 +73,11 @@ func tunnelHeading(t tunnel.Snapshot, metrics tunnelMetrics, width int, focused,
 	}
 	prefix := theme.MutedStyle.Render(fmt.Sprintf("#%d ", t.ID))
 	name := components.TruncateMiddle(t.Name, width-lipgloss.Width(right)-lipgloss.Width(prefix)-1)
-	return components.SplitLine(prefix+theme.SelectedStyle.Render(name), right, width)
-}
-
-type route struct {
-	listen, side, target string
-}
-
-func routeFor(spec session.ForwardSpec) route {
-	local, remote := formatTunnelAddr(spec.LocalAddr), formatTunnelAddr(spec.RemoteAddr)
-	switch spec.Type {
-	case session.Remote:
-		return route{remote, "LOCAL", local}
-	case session.Dynamic:
-		return route{local, "SOCKS5", ""}
-	default:
-		return route{local, "REMOTE", remote}
+	nameStyle := theme.SelectedStyle
+	if t.Status == tunnel.StatusStopped {
+		nameStyle = theme.MutedStyle.Bold(focused)
 	}
-}
-
-func (r route) destination() string {
-	label := theme.MutedStyle.Render(" -> ") + endpointStyle(r.side).Render(r.side)
-	if r.target != "" {
-		label += " " + r.target
-	}
-	return label
-}
-
-func (r route) render() string {
-	return r.listen + r.destination()
-}
-
-func routeLines(t tunnel.Snapshot, width int) []string {
-	spec := t.Forward
-	first := endpointStyle(spec.Type.String()).Render(tunnelTypeLabel(spec.Type, spec.Protocol)) + " "
-	r := routeFor(spec)
-	left := width - lipgloss.Width(first)
-	line := r.render()
-	if lipgloss.Width(line) <= left {
-		return []string{first + line}
-	}
-	if width < 52 {
-		r.target = components.TruncateMiddle(r.target, width-5-len(r.side))
-		return []string{first + components.TruncateMiddle(r.listen, left), r.destination()}
-	}
-	room := left - 4 - len(r.side)
-	if r.target != "" {
-		r.listen, r.target = components.FitEndpoints(r.listen, r.target, room-1)
-	} else {
-		r.listen = components.TruncateMiddle(r.listen, room)
-	}
-	return []string{first + r.render()}
-}
-
-func endpointStyle(side string) lipgloss.Style {
-	if strings.EqualFold(side, "remote") {
-		return theme.RemoteStyle.Bold(true)
-	}
-	return theme.AccentStyle.Bold(true)
-}
-
-func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) string {
-	if protocol == session.UDP {
-		return "UDP " + strings.ToUpper(t.String())
-	}
-	return strings.ToUpper(t.String())
+	return components.SplitLine(prefix+nameStyle.Render(name), right, width)
 }
 
 func statusColor(status tunnel.Status) color.Color {
@@ -168,7 +108,10 @@ func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 			theme.MutedStyle.Render("Ensure valid key in ~/.ssh/id_rsa or ~/.ssh/id_ed25519, or specify IdentityFile in ~/.ssh/config"),
 		}
 	case session.FailureSSHConnection:
-		return []string{theme.DangerStyle.Render("Connection failed:"), theme.MutedStyle.Render(components.Truncate(errMsg, width))}
+		if t.Failure.Detail != "" {
+			errMsg = t.Failure.Detail
+		}
+		return []string{theme.DangerStyle.Render(components.TruncateMiddle(errMsg, width))}
 	case session.FailureHostKeyNotCached:
 		return []string{
 			theme.DangerStyle.Render("Host key not cached. Run manually:"),
@@ -180,12 +123,11 @@ func renderTunnelErrorHint(t tunnel.Snapshot, width int) []string {
 			detail = strings.TrimSpace(t.Failure.Detail)
 		}
 		if detail == "" {
-			return []string{theme.DangerStyle.Render("SSH connection lost - press 'r' to reconnect")}
+			detail = "SSH connection lost"
+		} else if code == session.FailureSSHConnectionLost {
+			detail = "SSH connection lost: " + detail
 		}
-		return []string{
-			theme.DangerStyle.Render("SSH connection lost - press 'r' to reconnect"),
-			theme.MutedStyle.Render(components.Truncate(detail, width)),
-		}
+		return []string{theme.DangerStyle.Render(components.TruncateMiddle(detail, width))}
 	case session.FailureUDPRelay:
 		return []string{
 			theme.DangerStyle.Render("Remote UDP relay unavailable:"),

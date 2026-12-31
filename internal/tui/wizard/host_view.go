@@ -42,13 +42,15 @@ func (m hostPicker) view(width, height int) string {
 		return b.String()
 	}
 	end := min(len(hosts), m.cursor.Offset+visibleItems)
+	query := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	for i := m.cursor.Offset; i < end; i++ {
 		h := hosts[i]
 		name := h.Name
 		if name == "" {
 			name = h.Hostname
 		}
-		b.WriteString(choiceRow(renderHostTitle(name, h.Labels, width-4), hostAddress(h), width, i == m.cursor.Index))
+		title := renderHostTitle(name, h.Labels, query, width-4)
+		b.WriteString(choiceRow(title, hostAddress(h), query, width, i == m.cursor.Index))
 	}
 	return b.String()
 }
@@ -85,22 +87,25 @@ func wizardTitle(title string, current, width int) string {
 	left := theme.SectionTitleStyle.Render(components.Truncate(title, width-2))
 	steps := []string{"1 Host", "2 Type", "3 Ports"}
 	for i, label := range steps {
-		if i == current {
-			steps[i] = theme.AccentStyle.Bold(true).Render(label)
-		} else {
-			steps[i] = theme.MutedStyle.Render(label)
+		switch {
+		case i < current:
+			steps[i] = theme.SuccessStyle.Render(" " + label + " ")
+		case i == current:
+			steps[i] = theme.Badge(theme.ColorAccent).Render(label)
+		default:
+			steps[i] = theme.MutedStyle.Render(" " + label + " ")
 		}
 	}
-	right := strings.Join(steps, theme.LineStyle.Render(" / ")) + " "
+	right := strings.Join(steps, theme.LineStyle.Render("/"))
 	if lipgloss.Width(left)+lipgloss.Width(right)+4 > width {
 		return left
 	}
 	return components.SplitLine(left, right, width)
 }
 
-func renderHostTitle(name string, labels []string, width int) string {
+func renderHostTitle(name string, labels []string, query string, width int) string {
 	if len(labels) == 0 {
-		return theme.SelectedStyle.Render(components.Truncate(name, width))
+		return highlight(components.Truncate(name, width), query, theme.SelectedStyle)
 	}
 	var tags strings.Builder
 	remaining := width / 2
@@ -109,9 +114,14 @@ func renderHostTitle(name string, labels []string, width int) string {
 		if available < 1 {
 			break
 		}
-		tag := theme.LabelPillStyle.Render(components.Truncate(label, available))
+		value := components.Truncate(label, available)
+		tag := theme.LabelPillStyle.Render(value)
+		if query != "" && strings.Contains(strings.ToLower(value), query) {
+			base := theme.LabelPillStyle.Padding(0).Margin(0)
+			tag = base.Render(" ") + highlightWith(value, query, base, base.Underline(true)) + base.Render(" ") + " "
+		}
 		tags.WriteString(tag)
 		remaining -= lipgloss.Width(tag)
 	}
-	return theme.SelectedStyle.Render(components.Truncate(name, width-lipgloss.Width(tags.String())-2)) + "  " + tags.String()
+	return highlight(components.Truncate(name, width-lipgloss.Width(tags.String())-2), query, theme.SelectedStyle) + "  " + tags.String()
 }

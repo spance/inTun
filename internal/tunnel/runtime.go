@@ -27,6 +27,7 @@ func (t *Tunnel) beginStart(cancel context.CancelFunc) (uint64, detachedRuntime,
 	t.generation++
 	t.cancel = cancel
 	t.status = StatusConnecting
+	t.attemptAt = time.Now()
 	t.failure = nil
 	return t.generation, previous, nil
 }

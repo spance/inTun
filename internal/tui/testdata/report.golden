@@ -1,0 +1,14 @@
+03     ╭──────────────────────────────────────────────────────────────────────╮
+04     │                                                                      │
+05     │   SFTP download with skips                                           │
+06     │                                                                      │
+07     │  REMOTE -> LOCAL                                                     │
+08     │  Copied  12 files  ·  3.00 MB                                        │
+09     │  Skipped 1 item                                                      │
+10     │  - latest: symbolic link                                             │
+11     │  FROM: /data/docs                                                    │
+12     │  TO: /workspace/docs                                                 │
+13     │                                                                      │
+14     │  [Enter/Esc] OK                                                      │
+15     │                                                                      │
+16     ╰──────────────────────────────────────────────────────────────────────╯

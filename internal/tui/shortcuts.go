@@ -63,6 +63,33 @@ func (b *fileBrowser) shortcuts() []key.Binding {
 	case b.transfer.active:
 		return []key.Binding{fileKeys.Switch, fileKeys.Navigate, components.Binding("●", "Transferring"), fileKeys.Close}
 	default:
-		return []key.Binding{fileKeys.Open, fileKeys.Switch, fileKeys.Navigate, fileKeys.Sync, fileKeys.SyncDir, fileKeys.Rename, fileKeys.Preview, fileKeys.Close}
+		return b.entryShortcuts()
 	}
+}
+
+func (b *fileBrowser) entryShortcuts() []key.Binding {
+	items := make([]key.Binding, 0, 6)
+	entry, ok := b.ActivePanel().Selected()
+	verb := "Upload"
+	if b.Focus == browser.Remote {
+		verb = "Download"
+	}
+	switch {
+	case !ok:
+		parent := fileKeys.Open
+		parent.SetHelp(parent.Help().Key, "Parent")
+		items = append(items, parent)
+	case entry.IsDir:
+		sync := fileKeys.SyncDir
+		sync.SetHelp(sync.Help().Key, verb+" Dir")
+		items = append(items, fileKeys.Open, sync)
+	case entry.Mode.IsRegular():
+		sync := fileKeys.Sync
+		sync.SetHelp(sync.Help().Key, verb)
+		items = append(items, sync, fileKeys.Preview)
+	}
+	if ok {
+		items = append(items, fileKeys.Rename)
+	}
+	return append(items, fileKeys.Switch, fileKeys.Navigate, fileKeys.Close)
 }

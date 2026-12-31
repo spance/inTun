@@ -36,6 +36,6 @@ func (a App) CloseFiles() {
 func (a App) Dismiss(keys string) {
 	a.Send(keys)
 	a.Until("back in file browser", func(s string) bool {
-		return strings.Contains(s, "SFTP") && strings.Contains(s, "selected") && !strings.Contains(s, "Notice")
+		return strings.Contains(s, "SFTP") && strings.Contains(s, "selected") && !strings.Contains(s, "[Enter/Esc] OK")
 	})
 }
