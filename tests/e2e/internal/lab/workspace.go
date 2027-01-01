@@ -17,6 +17,7 @@ import (
 type Workspace struct {
 	Home, Local, Remote, SSH, User, Binary string
 	AgentSocket                            string
+	ResourceLog                            string
 }
 
 func New(t *testing.T, binary string) *Workspace {
@@ -79,7 +80,11 @@ func (w *Workspace) Start(t *testing.T) *terminal.Terminal {
 	root := filepath.Dir(w.Home)
 	slash := filepath.ToSlash(root)
 	redact := strings.NewReplacer(root, "<scratch>", slash, "<scratch>", strings.ReplaceAll(slash, "/", " / "), "<scratch>", w.User+"@", "<user>@")
-	a := terminal.Start(t, w.Command(), redact)
+	cmd := w.Command()
+	if w.ResourceLog != "" {
+		cmd.Env = append(cmd.Env, "INTUN_LOG="+w.ResourceLog, "INTUN_LOG_RESOURCES=1")
+	}
+	a := terminal.Start(t, cmd, redact)
 	a.Expect("TUNNELS", "No tunnels")
 	return a
 }

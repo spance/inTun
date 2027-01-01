@@ -1,9 +1,10 @@
 .PHONY: build all install clean run fmt-check test race coverage race-coverage vet staticcheck vuln secrets check bench terminal-test openssh-test
-.PHONY: e2e e2e-smoke e2e-fault e2e-soak e2e-container e2e-check acceptance
+.PHONY: e2e e2e-smoke e2e-fault e2e-soak e2e-container e2e-check acceptance verify-binary endurance perf
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-s -w -X main.Version=$(VERSION)"
 COVERAGE_PROFILE ?= coverage.out
+DURATION ?= 30m
 
 build:
 	go build -trimpath $(LDFLAGS) -o bin/intun ./cmd/intun
@@ -62,13 +63,23 @@ e2e-fault:
 e2e-soak:
 	bash scripts/e2e.sh soak $(E2E_FLAGS) -run '^TestSoak$$'
 
+endurance:
+	INTUN_E2E_DURATION="$(DURATION)" bash scripts/e2e.sh endurance $(E2E_FLAGS) -run '^TestEndurance$$'
+
+perf:
+	INTUN_E2E_PERF=1 bash scripts/e2e.sh perf $(E2E_FLAGS) -run '^(TestPerformance|TestSFTPVolume)$$'
+
 e2e-container:
 	docker compose -f tests/e2e/docker/compose.yaml run --build --rm acceptance
 
-# terminal-test builds a versioned binary. Reuse that artifact, including for
-# the remote relay, and run both regression and soak in one test process.
-acceptance: check e2e-check openssh-test terminal-test
-	INTUN_E2E_REQUIRE_IPV6=1 INTUN_E2E_BIN="$(CURDIR)/bin/intun" bash scripts/e2e.sh acceptance $(E2E_FLAGS)
+acceptance: check e2e-check build
+	$(MAKE) verify-binary INTUN_E2E_BIN="$(CURDIR)/bin/intun"
+
+# Never build a substitute for a release candidate.
+verify-binary: openssh-test
+	test -x "$(INTUN_E2E_BIN)"
+	expect scripts/terminal-smoke.exp "$(INTUN_E2E_BIN)"
+	INTUN_E2E_REQUIRE_IPV6=1 INTUN_E2E_BIN="$(INTUN_E2E_BIN)" bash scripts/e2e.sh acceptance $(E2E_FLAGS)
 
 vet:
 	go vet ./...

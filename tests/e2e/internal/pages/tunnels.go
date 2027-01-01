@@ -21,9 +21,13 @@ const (
 type App struct{ *terminal.Terminal }
 
 func (a App) Choose(mode Mode) {
+	a.chooseHost(0, mode)
+}
+
+func (a App) chooseHost(index int, mode Mode) {
 	a.Send("c")
 	a.Expect("Select Host", "lab")
-	a.Send(terminal.Enter)
+	a.Send(terminal.Home + strings.Repeat(terminal.Down, index) + terminal.Enter)
 	a.Expect("Select Tunnel Type")
 	a.Send(terminal.Home + strings.Repeat(terminal.Down, int(mode)) + terminal.Enter)
 	a.Expect("Tunnel Ports", [...]string{"Local Listen", "Local Listen", "Local Target", "Local Target", "SOCKS Proxy Port"}[mode])
@@ -32,7 +36,11 @@ func (a App) Choose(mode Mode) {
 // Map always takes the listener first. The product form asks for the local
 // address first even when that address is the target.
 func (a App) Map(mode Mode, listen, target string) {
-	a.Choose(mode)
+	a.MapHost(0, mode, listen, target)
+}
+
+func (a App) MapHost(index int, mode Mode, listen, target string) {
+	a.chooseHost(index, mode)
 	if mode == Dynamic {
 		_, port, _ := net.SplitHostPort(listen)
 		a.Send(terminal.Clear + port + terminal.Enter)

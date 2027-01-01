@@ -25,9 +25,17 @@ func isolateUserDirs(t *testing.T) string {
 	return dir
 }
 
+func TestVersionDoesNotStartUI(t *testing.T) {
+	var out bytes.Buffer
+	cmd := command{stdout: &out}
+	if err := cmd.run([]string{"--version"}); err != nil || out.String() != "inTun "+Version+"\n" {
+		t.Fatalf("version: %q, %v", out.String(), err)
+	}
+}
+
 func TestRelayDoesNotStartUIOrWriteDiagnosticsToStdout(t *testing.T) {
 	var output, stderr bytes.Buffer
-	cmd := command{relayInput: strings.NewReader(""), relayOutput: &output, stderr: &stderr, startUI: func(tea.Model) (tea.Model, error) {
+	cmd := command{relayInput: strings.NewReader(""), stdout: &output, stderr: &stderr, startUI: func(tea.Model) (tea.Model, error) {
 		t.Fatal("relay started UI")
 		return nil, nil
 	}}
@@ -39,7 +47,7 @@ func TestRelayDoesNotStartUIOrWriteDiagnosticsToStdout(t *testing.T) {
 
 func TestTargetRelayWritesOnlyReadyFrameOnEmptyInput(t *testing.T) {
 	var output, stderr bytes.Buffer
-	cmd := command{relayInput: strings.NewReader(""), relayOutput: &output, stderr: &stderr}
+	cmd := command{relayInput: strings.NewReader(""), stdout: &output, stderr: &stderr}
 	token := base64.RawURLEncoding.EncodeToString([]byte("127.0.0.1:53"))
 	if err := cmd.run([]string{"relay", "udp", "target", "--address-token", token}); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,9 @@ suite=${1:?missing suite}
 shift
 timeout=5m
 case "$suite" in
+    regression|fault) timeout=9m ;;
+    endurance) timeout=9h ;;
+    perf) timeout=40m ;;
     soak|acceptance) timeout=30m ;;
 esac
 

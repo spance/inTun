@@ -24,10 +24,10 @@ var Version = "dev"
 
 func main() {
 	cmd := command{
-		relayInput:  os.Stdin,
-		relayOutput: os.Stdout,
-		stderr:      os.Stderr,
-		startUI:     func(model tea.Model) (tea.Model, error) { return tea.NewProgram(model).Run() },
+		relayInput: os.Stdin,
+		stdout:     os.Stdout,
+		stderr:     os.Stderr,
+		startUI:    func(model tea.Model) (tea.Model, error) { return tea.NewProgram(model).Run() },
 	}
 	if err := errors.Join(cmd.run(os.Args[1:]), logging.Close()); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -36,21 +36,27 @@ func main() {
 }
 
 type command struct {
-	relayInput  io.Reader
-	relayOutput io.Writer
-	stderr      io.Writer
-	startUI     func(tea.Model) (tea.Model, error)
+	relayInput io.Reader
+	stdout     io.Writer
+	stderr     io.Writer
+	startUI    func(tea.Model) (tea.Model, error)
 }
 
 func (cmd command) run(args []string) error {
+	if len(args) == 1 && args[0] == "--version" {
+		_, err := fmt.Fprintln(cmd.stdout, "inTun", Version)
+		return err
+	}
 	// The hidden relay speaks a binary protocol; never initialize the UI or write notices to stdout.
 	if len(args) > 0 && args[0] == "relay" {
-		if err := udprelay.RunCommand(context.Background(), args[1:], cmd.relayInput, cmd.relayOutput, cmd.stderr); err != nil {
+		if err := udprelay.RunCommand(context.Background(), args[1:], cmd.relayInput, cmd.stdout, cmd.stderr); err != nil {
 			return fmt.Errorf("UDP relay failed: %w", err)
 		}
 		return nil
 	}
 
+	stopResources := logging.StartResourceLog()
+	defer stopResources()
 	hosts, err := config.ParseSSHConfig()
 	if err != nil {
 		fmt.Fprintf(cmd.stderr, "Warning: failed to parse ssh config: %v\nYou can still create tunnels manually.\n\n", err)
