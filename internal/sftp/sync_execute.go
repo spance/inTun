@@ -47,7 +47,7 @@ func (s *Client) Execute(ctx context.Context, plan SyncPlan, progress func(done,
 		if err == nil {
 			if !entry.isDir() {
 				report.FilesCopied++
-				report.BytesCopied += entry.size
+				report.BytesCopied += entry.planned.size
 			}
 			continue
 		}
@@ -115,11 +115,8 @@ func (e syncEntry) checkSource(src syncEndpoint) error {
 	if !isSyncableRegularFile(info) {
 		return fmt.Errorf("source is a %s", fileInfoKind(info))
 	}
-	if info.Size() != e.size {
-		return errors.New("source size changed since preflight")
-	}
-	if info.Mode().Perm() != e.mode {
-		return errors.New("source permissions changed since preflight")
+	if !e.planned.matches(info) {
+		return errors.New("source changed since preflight; review and retry")
 	}
 	return nil
 }

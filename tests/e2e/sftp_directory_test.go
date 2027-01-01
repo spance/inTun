@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/spance/intun/tests/e2e/internal/lab"
 	"github.com/spance/intun/tests/e2e/internal/terminal"
@@ -18,7 +19,7 @@ func mkdir(t *testing.T, path string) {
 
 func TestSFTPDirectory(t *testing.T) {
 	for _, remote := range []bool{false, true} {
-		for _, action := range []string{"Cancel", "SkipSpecial", "LateDestination", "SourceChanged"} {
+		for _, action := range []string{"Cancel", "SkipSpecial", "LateDestination", "SourceChanged", "TargetChanged"} {
 			t.Run(map[bool]string{false: "Upload", true: "Download"}[remote]+"/"+action, func(t *testing.T) {
 				s := openSSH(t)
 				d := direction(s, remote)
@@ -61,11 +62,21 @@ func TestSFTPDirectory(t *testing.T) {
 					assertFile(t, filepath.Join(dst, "sub", "child"), old)
 					absent(t, filepath.Join(dst, "added-after-plan"))
 					assertFile(t, filepath.Join(dst, "report"), fresh)
-				case "SourceChanged":
-					lab.Write(t, filepath.Join(src, "report"), []byte("changed after approval"))
+				case "SourceChanged", "TargetChanged":
+					path, want := filepath.Join(src, "report"), old
+					if action == "TargetChanged" {
+						path, want = filepath.Join(dst, "report"), []byte("alt")
+					}
+					// Keep the size unchanged; SFTP timestamps can be second-granularity.
+					lab.Write(t, path, []byte("alt"))
+					past := time.Now().Add(-time.Minute)
+					if err := os.Chtimes(path, past, past); err != nil {
+						t.Fatal(err)
+					}
 					a.Send(terminal.Enter)
 					a.Expect("SFTP "+d.verb+" with skips", d.direction, "Skipped 1 item", "OK")
-					assertFile(t, filepath.Join(dst, "report"), old)
+					assertFile(t, filepath.Join(dst, "report"), want)
+					assertFile(t, filepath.Join(dst, "sub", "child"), fresh)
 				}
 				assertFile(t, filepath.Join(dst, "only-here"), old)
 				noTemps(t, dst)

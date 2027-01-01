@@ -69,7 +69,7 @@ func noTemps(t *testing.T, dir string) {
 
 func TestSFTPFile(t *testing.T) {
 	for _, remote := range []bool{false, true} {
-		for _, action := range []string{"New", "Cancel", "Overwrite", "Appeared"} {
+		for _, action := range []string{"New", "Cancel", "Overwrite", "Appeared", "Changed"} {
 			t.Run(map[bool]string{false: "Upload", true: "Download"}[remote]+"/"+action, func(t *testing.T) {
 				s := openSSH(t)
 				d := direction(s, remote)
@@ -77,7 +77,7 @@ func TestSFTPFile(t *testing.T) {
 				src, dst := filepath.Join(d.source, name), filepath.Join(d.destination, name)
 				data, old := bytes.Repeat([]byte("transfer-data\n"), 4096), []byte("original")
 				lab.Write(t, src, data)
-				if action == "Cancel" || action == "Overwrite" {
+				if action == "Cancel" || action == "Overwrite" || action == "Changed" {
 					lab.Write(t, dst, old)
 				}
 				a := browser(t, s)
@@ -89,14 +89,21 @@ func TestSFTPFile(t *testing.T) {
 				if action != "New" {
 					a.Expect("Confirm Overwrite", d.direction, "SOURCE", "DESTINATION", "OVERWRITE: 1")
 					assertFile(t, dst, old)
-					if action == "Cancel" {
+					if action == "Changed" {
+						newer := []byte("another writer updated this file")
+						lab.Write(t, dst, newer)
+						a.Send(terminal.Enter)
+						a.Expect("SFTP "+d.verb+" failed", "destination changed", "OK")
+						a.Dismiss(terminal.Enter)
+						assertFile(t, dst, newer)
+					} else if action == "Cancel" {
 						a.Dismiss(terminal.Esc)
 						assertFile(t, dst, old)
 					} else {
 						a.Send(terminal.Enter)
 					}
 				}
-				if action != "Cancel" {
+				if action != "Cancel" && action != "Changed" {
 					a.Expect("SFTP "+d.verb+" complete", d.direction, "Copied  1 file", "OK")
 					a.Dismiss(terminal.Enter)
 					assertFile(t, dst, data)

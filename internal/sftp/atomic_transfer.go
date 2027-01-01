@@ -28,11 +28,11 @@ type stagedFile struct {
 // New files do not gain execute or shared write access. The destination's
 // creation mask can further restrict read access inherited from the source.
 func (e syncEntry) newFileMode() os.FileMode {
-	return 0600 | (e.mode & 0044)
+	return 0600 | (e.planned.mode & 0044)
 }
 
 func (localSide) stage(e syncEntry) (stagedFile, error) {
-	existing, err := checkDestination(os.Lstat, e.target, e.replace)
+	existing, err := e.checkTarget(os.Lstat)
 	if err != nil {
 		return stagedFile{}, err
 	}
@@ -55,7 +55,7 @@ func (localSide) stage(e syncEntry) (stagedFile, error) {
 		flush:       file.Sync,
 		remove:      func() error { return os.Remove(temp) },
 		commit: func(ctx context.Context) error {
-			info, err := recheckDestination(os.Lstat, e, existing)
+			info, err := e.checkTarget(os.Lstat)
 			if err != nil {
 				return err
 			}
@@ -71,7 +71,7 @@ func (localSide) stage(e syncEntry) (stagedFile, error) {
 }
 
 func (r remoteSide) stage(e syncEntry) (stagedFile, error) {
-	existing, err := checkDestination(r.Lstat, e.target, e.replace)
+	existing, err := e.checkTarget(r.Lstat)
 	if err != nil {
 		return stagedFile{}, err
 	}
@@ -91,7 +91,7 @@ func (r remoteSide) stage(e syncEntry) (stagedFile, error) {
 		WriteCloser: writer,
 		remove:      func() error { return r.Remove(temp) },
 		commit: func(ctx context.Context) error {
-			info, err := recheckDestination(r.Lstat, e, existing)
+			info, err := e.checkTarget(r.Lstat)
 			if err != nil {
 				return err
 			}
@@ -138,15 +138,14 @@ func setUploadMode(file UploadFile, entry syncEntry, existing os.FileInfo) error
 	return file.Chmod(mode)
 }
 
-func recheckDestination(lstat func(string) (os.FileInfo, error), e syncEntry, existing os.FileInfo) (os.FileInfo, error) {
-	// An approved file that was already missing when staging began must
-	// still be missing at installation. Never undo a concurrent chmod.
-	info, err := checkDestination(lstat, e.target, existing != nil)
+func (e syncEntry) checkTarget(lstat func(string) (os.FileInfo, error)) (os.FileInfo, error) {
+	want := e.approved
+	info, err := checkDestination(lstat, e.target, want != nil)
 	if err != nil {
 		return nil, err
 	}
-	if existing != nil && (info == nil || info.Mode().Perm() != existing.Mode().Perm()) {
-		return nil, errors.New("destination or its permissions changed during transfer")
+	if want != nil && !want.matches(info) {
+		return nil, errors.New("destination changed since preflight; review and retry")
 	}
 	return info, nil
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 )
 
 // SyncDirection determines which filesystem owns Source and which owns Target.
@@ -46,10 +47,25 @@ type manifest struct {
 
 type syncEntry struct {
 	source, target string
-	size           int64
-	mode           os.FileMode
-	replace        bool
+	planned        fileStamp
+	approved       *fileStamp
 	end            int // Exclusive end of a directory subtree in preorder. Zero for files.
+}
+
+// Lstat supplies the same fields locally and over SFTP. Matching metadata
+// detects common edits, not content identity or an atomic compare-and-swap.
+type fileStamp struct {
+	size     int64
+	modified time.Time
+	mode     os.FileMode
+}
+
+func stamp(info os.FileInfo) fileStamp {
+	return fileStamp{size: info.Size(), modified: info.ModTime(), mode: info.Mode().Perm()}
+}
+
+func (s fileStamp) matches(info os.FileInfo) bool {
+	return info != nil && info.Size() == s.size && info.Mode().Perm() == s.mode && info.ModTime().Equal(s.modified)
 }
 
 func (e syncEntry) isDir() bool { return e.end != 0 }
@@ -139,9 +155,9 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 	}
 	// A new destination subtree cannot contain any approved overwrites.
 	// Execution still checks each path, including files that appeared later.
-	exists := false
+	var existing os.FileInfo
 	if parentExists {
-		exists, err = m.inspectTarget(target, info.IsDir())
+		existing, err = m.inspectTarget(target, info.IsDir())
 		if err != nil {
 			return m.skip(ctx, source, err)
 		}
@@ -149,11 +165,13 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 
 	entry := syncEntry{source: source, target: target}
 	if !info.IsDir() {
-		entry.size, entry.mode, entry.replace = info.Size(), info.Mode().Perm(), exists
-		if exists {
+		entry.planned = stamp(info)
+		if existing != nil {
+			approved := stamp(existing)
+			entry.approved = &approved
 			m.summary.Overwrites.addExisting(target, "file")
 		}
-		m.summary.TotalBytes += entry.size
+		m.summary.TotalBytes += entry.planned.size
 		m.entries = append(m.entries, entry)
 		return nil
 	}
@@ -180,7 +198,7 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 			continue
 		}
 		seen[name] = struct{}{}
-		if err := m.scan(ctx, m.src.join(source, name), m.dst.join(target, name), exists); err != nil {
+		if err := m.scan(ctx, m.src.join(source, name), m.dst.join(target, name), existing != nil); err != nil {
 			return err
 		}
 	}
@@ -188,16 +206,16 @@ func (m *syncScanner) scan(ctx context.Context, source, target string, parentExi
 	return nil
 }
 
-func (m *syncScanner) inspectTarget(target string, directory bool) (bool, error) {
+func (m *syncScanner) inspectTarget(target string, directory bool) (os.FileInfo, error) {
 	info, err := m.dst.Lstat(target)
 	switch {
 	case os.IsNotExist(err):
-		return false, nil
+		return nil, nil
 	case err != nil:
-		return false, fmt.Errorf("inspect destination %s: %w", target, err)
+		return nil, fmt.Errorf("inspect destination %s: %w", target, err)
 	case directory && info.IsDir(), !directory && isSyncableRegularFile(info):
-		return true, nil
+		return info, nil
 	default:
-		return false, fmt.Errorf("target exists as %s", fileInfoKind(info))
+		return nil, fmt.Errorf("target exists as %s", fileInfoKind(info))
 	}
 }

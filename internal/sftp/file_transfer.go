@@ -32,7 +32,7 @@ func copyFile(ctx context.Context, src, dst syncEndpoint, entry syncEntry, buf [
 	}()
 
 	stopWriter := closeOnCancel(ctx, file)
-	err = copyWithContext(ctx, reader, file, buf, entry.size, progress)
+	err = copyWithContext(ctx, reader, file, buf, entry.planned.size, progress)
 	if err == nil && file.flush != nil {
 		err = file.flush()
 	}

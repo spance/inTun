@@ -9,6 +9,8 @@
 | UDP_LISTEN_FAILED | Check the listen address and port on the listener side, local for Local UDP or remote for Remote UDP. A bind conflict does not require reinstalling the relay. |
 | Running but no replies | Check which side listens, which side resolves the target and whether the target service is reachable there. Ready does not probe the destination application. |
 | SFTP shows skipped entries | Review the report for links, special files or denied access. A lost session stops the transfer. Reopen the browser and re-plan. |
+| File changed since preflight | Compare the source and destination, stop any other writers, then start a new sync. Approval does not carry over to the new plan. |
+| Interrupted write or disk full | Check free space for a complete staged copy alongside the original. Inspect the destination and any [leftover staging files](design/sftp-transfer.md) before retrying. |
 | Remote overwrite rejected | The server must support atomic POSIX rename. Inspect destination permissions and changes since preflight; a new destination requires a fresh plan. |
 | A dialog does not respond | Resize to at least 32 columns and 8 rows. Scroll long fields before deciding; hidden dialogs cannot be approved. |
 
