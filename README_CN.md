@@ -32,13 +32,25 @@ Interactive SSH Tunnel - 跨平台 SSH 隧道管理器，基于纯 Go 实现，�
 ```bash
 git clone https://github.com/spance/intun.git
 cd intun
+```
+
+**Windows（PowerShell）**：使用 Windows 版 Go，只构建 `bin\intun.exe`，无需 Make 或 WSL。
+
+```powershell
+.\scripts\build.ps1
+.\bin\intun.exe
+```
+
+**macOS / Linux**：
+
+```bash
 make build
 
 # 或交叉编译所有平台
 make all
 ```
 
-### 系统安装
+### 系统安装（macOS / Linux）
 
 ```bash
 make install    # 构建并复制到 /usr/local/bin/

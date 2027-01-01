@@ -32,13 +32,25 @@ Interactive SSH Tunnel - A cross-platform SSH tunnel manager with a rich TUI int
 ```bash
 git clone https://github.com/spance/intun.git
 cd intun
+```
+
+**Windows (PowerShell)**: use Windows Go to build only `bin\intun.exe`. No Make or WSL is required.
+
+```powershell
+.\scripts\build.ps1
+.\bin\intun.exe
+```
+
+**macOS / Linux**:
+
+```bash
 make build
 
 # Or cross-compile for all platforms
 make all
 ```
 
-### Install to System
+### Install to System (macOS / Linux)
 
 ```bash
 make install    # Builds and copies to /usr/local/bin/

@@ -10,8 +10,8 @@ case "$suite" in
 esac
 
 if [[ "$suite" == windows ]]; then
-    # Only the report formatter runs in Git Bash. PowerShell starts Windows
-    # Go, which builds intun.exe and attaches it to ConPTY.
+    # Only the report formatter runs in Git Bash. Windows Go drives the
+    # supplied or locally built intun.exe through ConPTY.
     run=(pwsh -NoProfile -NonInteractive -File scripts/acceptance.ps1 "$@")
     local_args=()
     report=(-Json)
