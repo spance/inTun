@@ -3,6 +3,7 @@ name: Build and Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: {} # Rehearsal only, even if dispatched on a tag.
 
 permissions:
   contents: read
@@ -11,27 +12,49 @@ env:
   INTUN_E2E_REQUIRE_IPV6: "1"
 
 jobs:
-  test:
+  gate:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+      - id: version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            bash scripts/release.sh validate "$GITHUB_REF_NAME"
+            echo "version=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=dev-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
             tests/e2e/go.sum
-      - name: Release acceptance
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends expect openssh-server
-          make acceptance
+      - run: bash scripts/release-test.sh
+      - run: make check e2e-check
 
-  windows-test:
-    runs-on: windows-latest
-    timeout-minutes: 20
+  native:
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-amd64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+          - { runner: macos-15, target: darwin-arm64 }
+          - { runner: macos-15-intel, target: darwin-amd64 }
+          - { runner: windows-latest, target: windows-amd64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      CGO_ENABLED: "0"
+      INTUN_E2E_DURATION: "25s" # Exercise process counters and mixed recovery on each OS.
+      VERSION: ${{ needs.gate.outputs.version }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -40,52 +63,70 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/e2e/go.sum
-      - name: Native Windows acceptance (ConPTY)
+      - name: Build once and verify identity
+        shell: bash
+        run: |
+          test "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" = "$TARGET"
+          file="intun-$TARGET"
+          if [[ "$RUNNER_OS" == Windows ]]; then file+=.exe; fi
+          go build -mod=readonly -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "dist/$file" ./cmd/intun
+          test "$(./dist/"$file" --version)" = "inTun $VERSION"
+          bash scripts/release.sh record "dist/$file"
+      - name: Unix native acceptance
+        if: runner.os != 'Windows'
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends expect openssh-server
+          fi
+          go test ./...
+          make verify-binary INTUN_E2E_BIN="$PWD/dist/intun-$TARGET"
+      - name: Windows native acceptance
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
-          CGO_ENABLED: "0"
+          INTUN_E2E_BIN: ${{ github.workspace }}\dist\intun-windows-amd64.exe
         run: ./scripts/acceptance.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
-  release:
-    needs: [test, windows-test]
+  bundle:
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tested-*
+          merge-multiple: true
+          path: dist
+      - run: bash scripts/release.sh bundle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-bundle
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: bundle
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          fetch-depth: 0
-
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-
-      - name: Determine version
-        id: version
-        run: |
-          echo "ver=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-
-      - name: Build all platforms
+          name: verified-bundle
+          path: dist
+      - name: Verify draft, publish and recheck downloaded bytes
         env:
-          VERSION: ${{ steps.version.outputs.ver }}
-        run: |
-          mkdir -p dist
-          build() {
-            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o dist/$3 ./cmd/intun
-          }
-          build darwin  amd64 intun-darwin-amd64
-          build darwin  arm64 intun-darwin-arm64
-          build linux   amd64 intun-linux-amd64
-          build linux   arm64 intun-linux-arm64
-          build windows amd64 intun-windows-amd64.exe
-
-      - name: Generate checksums
-        run: |
-          cd dist
-          sha256sum * > checksums-sha256.txt
-
-      - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          name: "inTun ${{ steps.version.outputs.ver }}"
-          files: dist/*
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release.sh publish "$GITHUB_REF_NAME"

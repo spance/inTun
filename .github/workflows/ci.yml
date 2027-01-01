@@ -29,6 +29,8 @@ jobs:
             tests/e2e/go.sum
       - name: Formatting
         run: test -z "$(gofmt -l .)"
+      - name: Release policy and checksum fixtures
+        run: bash scripts/release-test.sh
       - name: Vet
         run: go vet ./...
       - name: Staticcheck
