@@ -1,34 +1,37 @@
 # inTun roadmap
 
-**Current stage: V2.0 pre-release (RC).** The feature set is frozen for
+**Current stage: V2.0 stabilization, before RC publication.** The feature set is frozen for
 stabilization. These are release criteria and plans, not shipped features or
 dates. See the [changelog](../CHANGELOG.md) for implemented changes.
 
-## V2.0 RC: prove reliability
+## V2.0 release stages
 
-- **Link failures:** exercise an established SSH session that stops passing
-  traffic without closing its socket. Check the visible cause, time to error,
-  cleanup and manual recovery for TCP and UDP. Include idle and busy tunnels,
-  one-way stalls, short interruptions and ProxyJump. Distinguish a lost SSH
-  transport from a target that refuses connections or simply sends no reply.
-- **Endurance:** extend the existing restart [soak](acceptance.md) with an
-  opt-in long run covering simultaneous forwards, interrupted SFTP transfers
-  and repeated network loss. Track memory, goroutine and descriptor/handle
-  trends after cleanup, not just successful requests.
-- **Performance:** record reproducible baselines for throughput, CPU, memory
-  and TUI rendering with representative tunnel counts before optimizing.
-- **Release pipeline:** mark RC builds as prereleases, never Latest. Test the
-  actual versioned binaries on matching native runners using `INTUN_E2E_BIN`;
-  checksum and publish those same artifacts without rebuilding them.
-- **Upgrade notes:** document V1 differences, SSH configuration and history,
-  compatible remote UDP relay deployment and rollback.
+The first six stages prepare the branch. They do not authorize a tag or
+substitute for a successful native run on the candidate revision.
 
-## V2.0: stable release
-
-Review RC findings and rerun the [release gates](acceptance.md) on the
-candidate, including native Windows, macOS and Linux checks. Resolve blockers,
-review privacy and release notes, and verify published checksums. Defer new
-workflows to the next minor release.
+1. **Release pipeline:** separate rehearsal and tag pushes. Test each native
+   executable, publish the tested bytes and verify the downloads. See the
+   [release checklist](release.md).
+2. **Link failures:** exercise idle, active, one-way, remote-only and jump
+   failures. Require bounded detection, cleanup, reconnect and a fresh exchange;
+   avoid false errors on healthy SSH. See the [test contract](acceptance.md#contract).
+3. **SFTP integrity:** verify both directions under changed files, insufficient
+   space, permission failures, cancellation, disconnects and process death.
+   Document [commit and cleanup boundaries](design/sftp-transfer.md).
+4. **Endurance:** exercise simultaneous TCP, UDP and interrupted SFTP.
+   Track post-cleanup memory, goroutines and handles using the
+   [mixed workload](acceptance.md#endurance).
+5. **Performance:** compare socket, file, process and rendering measurements
+   with the [reproducible baseline](performance.md).
+6. **Release readiness:** review the bilingual docs, [V1 migration](upgrade.md),
+   rollback, deployment, release notes and privacy of code and demo assets.
+7. **RC:** after explicit approval, publish a prerelease, never Latest.
+   Verify all five native jobs, release assets and checksums.
+8. **Field trial:** test real networks, remote relay discovery, terminal input
+   and rollback. Review longer endurance runs, triage feedback and retest fixes.
+9. **Stable:** resolve blockers, review privacy and release notes, approve
+   the final revision on main and repeat the complete release gates.
+   Defer new workflows to the next minor release.
 
 ## V2.1: recurring work and recovery
 

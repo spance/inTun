@@ -50,7 +50,7 @@ func TestParseManualSSHHost(t *testing.T) {
 func TestHostFilterAndManualHostFlow(t *testing.T) {
 	hosts := []config.Host{
 		{Name: "prod-api", Hostname: "api.example.com", User: "ops", Port: "22", Labels: []string{"production"}},
-		{Name: "dev-db", Hostname: "db.internal", User: "dev", Port: "2222"},
+		{Name: "dev-db", Hostname: "db.example.com", User: "dev", Port: "2222"},
 	}
 	m := newTestModel(hosts)
 	m.screen = components.ScreenSelectHost

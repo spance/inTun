@@ -9,7 +9,7 @@ Interactive SSH Tunnel - A cross-platform SSH tunnel manager with a rich TUI int
 
 ## Preview
 
-![inTun interactive SSH tunnel TUI preview](docs/assets/intun-preview.webp)
+![V2 tunnel status, SFTP transfer and mapping wizard with example data](docs/assets/intun-preview.webp)
 
 ## Features
 
@@ -20,7 +20,7 @@ Interactive SSH Tunnel - A cross-platform SSH tunnel manager with a rich TUI int
 - **Host Discovery**: Search aliases, addresses, users, and `#!! GroupLabels`; direct `user@host:port` entry works without a config file
 - **Interactive Host Key Verification**: Review unknown fingerprints before connecting. inTun rechecks `known_hosts` before saving an approved key and rejects conflicting keys.
 - **Complete Authentication Flow**: SSH agent, unencrypted/encrypted private keys, password, and keyboard-interactive prompts
-- **Connection Health**: SSH/TCP keepalive with automatic reconnection prompts on connection loss
+- **Connection Health**: SSH/TCP keepalive with a visible failure reason and manual reconnect (`r`)
 - **Remote Tunnel LAN Targets**: Supports `ip:port` format for both local target and remote listen address
 - **Safe SFTP Manager**: Responsive local/remote browser with atomic file replacement, one-pass directory plans, non-regular-file skipping, cancellation, and explicit overwrite confirmation
 - **Keyboard-driven Interface**: Efficient navigation and control via shortcuts
@@ -58,7 +58,14 @@ make install    # Builds and copies to /usr/local/bin/
 
 ### Prebuilt Binaries
 
-Download the latest release from the [releases page](https://github.com/spance/intun/releases).
+Choose a build for your OS and CPU from [Releases](https://github.com/spance/intun/releases).
+This branch describes V2; an RC is a prerelease, not the latest stable version.
+Verify the SHA-256 checksum before installing. Run `intun --version` to identify a V2 build.
+
+**Upgrading from V1?** Keep the previous binary and back up any tunnel history.
+TCP and SFTP do not require inTun on the server. For UDP, install the matching
+binary in the remote account's non-interactive `PATH`.
+See [upgrade, deployment and rollback](docs/upgrade.md).
 
 ## Usage
 
@@ -144,7 +151,7 @@ SFTP screen:
 | `q` / `Esc` | Close preview or exit SFTP |
 | `Enter` / `Esc` | Acknowledge transfer result notices |
 
-Sync uploads from **Local** and downloads from **Remote**. Confirm every directory sync and any file overwrite. Approval applies only to regular files found at those destination paths during the scan. A new conflict stops a single-file transfer or is skipped in a directory sync.
+Sync uploads from **Local** and downloads from **Remote**. Confirm every directory sync and any file overwrite. A new conflict or a detected change to a planned file stops a single-file transfer or is skipped in a directory sync. Review the affected paths before retrying. [What gets checked](docs/design/sftp-transfer.md).
 
 Directory sync skips symbolic links, special files and inaccessible entries, then reports the skips. Cancelling or losing the session stops the transfer. Files already committed remain in place; a partially copied file does not replace its destination.
 
@@ -193,7 +200,7 @@ Supported fields:
 - **UDP Roles**: `PeerRelay` owns the listener and peer associations; `TargetRelay` owns one target socket per association. Local and Remote modes swap which side runs each role
 - **Statistics**: Sample rates every second. TX/RX totals include the final sample on disconnect and carry over across reconnects.
 - **SSH health**: Measure RTT at startup, then probe every 30 seconds. Outbound traffic with no incoming SSH data can trigger an [earlier check](docs/troubleshooting.md#silent-network-loss).
-- **TUI Architecture**: Domain state groups, typed asynchronous commands, stale-result IDs, viewport-based tunnel lists, and acknowledged modal results
+- **TUI Architecture**: Domain state groups, typed asynchronous commands, stale-result IDs, visible-row rendering, and acknowledged modal results
 - **SFTP Safety**: Atomic temporary-file replacement, path-scoped overwrite approval, no-replace rename, session-bound immutable sync plans, and context-aware cancellation
 
 ## Development
@@ -221,6 +228,10 @@ make e2e
 
 # Release gate: code checks, OpenSSH, terminal, regression and soak
 make acceptance
+
+# Optional: mixed-workload endurance and performance measurements
+make endurance DURATION=30m
+make perf
 
 # Run with version injection
 VERSION=$(git describe --tags)

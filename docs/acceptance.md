@@ -17,6 +17,8 @@ rights, OpenSSH service or personal credentials are needed.
 .\scripts\acceptance.ps1 -Run '^TestWindows'     # Only Windows-specific scenarios
 .\scripts\acceptance.ps1 -E2EOnly                # All executable scenarios, including soak
 .\scripts\acceptance.ps1 -Run '^TestSOCKS$/^IPv6$'  # Isolate IPv6 forwarding
+.\scripts\acceptance.ps1 -Endurance 30m          # Mixed workload; also 2h or 8h
+.\scripts\acceptance.ps1 -Performance            # Socket, file and directory measurements
 ```
 
 The script checks both the host and target Go OS. If your execution policy
@@ -44,11 +46,14 @@ network access for the usual code checks.
 | Command | Scope |
 | --- | --- |
 | `make e2e-smoke` | Terminal, TCP, SOCKS5, UDP and single-file transfers |
-| `make e2e` | All product scenarios except soak |
+| `make e2e` | Product regression excluding soak and opt-in measurements |
 | `make e2e-check` | Harness tests, vet, Staticcheck and vulnerability scan for the independent test module |
 | `make e2e-fault` | Trust, handshake, listener conflicts, disconnects, relay failures and SFTP cancellation |
 | `make e2e-soak` | 30 cycles each of Local TCP and Remote UDP; override with `INTUN_SOAK_CYCLES` |
 | `make acceptance` | Code checks, independent OpenSSH and Expect checks, then regression and soak using the same versioned build |
+| `make verify-binary INTUN_E2E_BIN="$PWD/bin/intun"` | OpenSSH, Expect, regression and soak without rebuilding the supplied executable |
+| `make endurance DURATION=30m` | Opt-in mixed workload with resource checks; use `2h` or `8h` for longer runs |
+| `make perf` | Opt-in TCP, UDP and SFTP [performance and volume scenarios](performance.md) |
 | `make e2e-container` | Optional Docker Compose regression, with build-time downloads and loopback-only runtime |
 
 By default [TestMain](../tests/e2e/main_test.go) builds the CLI once in a
@@ -60,6 +65,29 @@ INTUN_E2E_BIN="$PWD/bin/intun" make e2e-fault
 go test -C tests/e2e -count=1 -v -run '^TestSFTPCancel$/^Upload$' .
 go test -C tests/e2e -count=1 -json -skip '^TestSoak$' .
 ```
+
+## Endurance
+
+Run the 30-minute profile for development, 2 hours on a frozen RC build
+and 8 hours for overnight qualification. These runs are separate from
+the fast restart soak. Keep the host awake. Unix measurements need `ps`
+and either Linux procfs or macOS `lsof`; Windows uses PowerShell process
+counters. The harness sets `INTUN_LOG` in the disposable workspace and
+`INTUN_LOG_RESOURCES=1` for periodic goroutine counts. Normal use does
+not start this sampler.
+
+In one CLI process, each [cycle](../tests/e2e/endurance_test.go) starts
+Local TCP and Remote UDP through separate SSH endpoints, interrupts an SFTP
+download during staging and checks the original file. The other tunnel must
+keep working. Recover with `r`, exercise both tunnels, stop and delete them,
+verify the listener addresses are reusable and check for zero lab sessions.
+
+The target cadence is about one minute per cycle. Sample the **child**
+after cleanup, excluding the first cycle. Compare the first and last three
+remaining samples (smaller disjoint windows on short checks). The test fails
+if mean growth exceeds 32 MiB RSS, four goroutines or four descriptors /
+Windows handles. CPU time is diagnostic, not a threshold. Review the trend
+as well as the exit code; a pass is not proof that no slower leak exists.
 
 ## Reading results
 
@@ -126,7 +154,9 @@ try {
 | File browser | Both directions, directories, existing files, preview and rename | Contents, modes, skipped entries and absence of staging files |
 | Windows | Named-pipe agent, Unicode paths, DOS device names, locked files and links | Agent-only authentication, exact bytes, original preserved on sharing violation, skipped entries and no temporary files |
 | Faults | Hold a handshake, reject or drop a connection, occupy a port | Ordered states, no premature Running, recovery and cleanup |
-| Silent loss | Discard both directions of an established SSH stream without closing the sockets, then send TCP or UDP traffic | Visible SSH keepalive timeout within the terminal wait budget, listener and session cleanup, manual reconnect and a new round trip |
+| Silent loss | Drop both directions, just upstream or just downstream without closing the SSH sockets | Timeout visible within 8 s for the exercised Local TCP/UDP, SOCKS and jump cases; 40 s for idle and remote-only traffic. Check cleanup, manual reconnect and a new round trip |
+| Healthy transport | Pause the stream briefly, refuse a TCP target or delay a UDP reply | No tunnel error; a successful exchange on the same listener without reconnecting |
+| Transfer conflicts | Change a source or destination during confirmation, cancel, lose SSH or kill the CLI while staging | Both directions preserve the previous or competing file. A recursive conflict skips only the affected entry |
 | Soak | Repeat a complete run/stop cycle under load | Real round trips throughout; sockets reusable after every cycle |
 
 Use only disposable keys, loopback endpoints and synthetic content. Never
@@ -158,8 +188,11 @@ runner for an isolated runtime. Only build and run trusted revisions.
 - Password and UDP scenarios use a Go SSH server that restricts exec requests
   to the two loopback relay commands. It launches the actual binary, never a
   shell. This checks both protocol roles, not the PATH on a deployed server.
-  The SFTP cancellation cases pause an encrypted stream mid-transfer,
-  leave the browser, then resume it and verify the previous file and cleanup.
+  Cancellation cases pause an encrypted stream mid-transfer, leave the
+  browser, then resume it and check staging cleanup. Abrupt death or lost
+  remote access can prevent cleanup; check the original and report leftovers
+  separately. [Disk-full tests](../internal/sftp/commit_fault_test.go) inject
+  failures at write, local flush and close instead of exhausting a real filesystem.
 - [Probes](../tests/e2e/internal/probe) compare HTTP response bytes and
   datagram boundaries, exercise independent peers and rebind released ports.
   Linux and Windows also test 32 KiB UDP payloads; macOS commonly limits send size to
@@ -169,8 +202,12 @@ runner for an isolated runtime. Only build and run trusted revisions.
 
 Linux CI runs the regression suite with the race detector on the harness.
 macOS runs smoke. Windows runs the full PowerShell suite including soak.
-Publishing a tag requires both Linux `make acceptance` and native Windows
-acceptance to pass. The Linux race, coverage and scanning checks complement
-the native tests. ConPTY does not verify Windows Terminal's GUI: manually
+The separate [release workflow](../.github/workflows/release.yml) runs
+code checks and tests each versioned executable on the matching OS and CPU
+before packaging it. See the [release checklist](release.md) for rehearsal,
+download verification and manual gates. Do not use an ordinary CI pass as
+evidence that all five release binaries were exercised.
+
+ConPTY does not verify Windows Terminal's GUI: manually
 check physical keys, IME, glyphs and colors, hardware-backed authentication,
 and deployment-specific SSH policies and relay discovery.

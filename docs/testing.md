@@ -12,9 +12,12 @@
 | Product | `make e2e-smoke`, `make e2e` | Black-box PTY, network and filesystem checks |
 | Native Windows | `.\scripts\acceptance.ps1` | PowerShell: vet, native tests, ConPTY, named pipes, file sharing, regression and soak |
 | Recovery | `make e2e-fault`, `make e2e-soak` | Controlled interruptions and repeated restarts |
+| Endurance | `make endurance DURATION=30m` | Mixed traffic, SFTP interruptions, recovery and resource trends |
+| Measurements | `make perf` | Executable [performance baseline](performance.md), socket and file integrity |
 | Benchmarks | `make bench` | Time and allocations without running unit tests |
 | Local gate | `make check` | Formatting, vet, Staticcheck, race, coverage, vulnerability and secret checks |
 | Unix release gate | `make acceptance` | Local gate, OpenSSH, terminal, product regression and soak |
+| Packaging | `bash scripts/release-test.sh` | Offline tests of tag rules, artifact identity, prerelease flags and failed downloads |
 
 The [acceptance guide](acceptance.md) covers prerequisites, reruns, CI, and
 the limits of a loopback lab. Its separate Go module keeps black-box test

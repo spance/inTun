@@ -9,18 +9,18 @@ Interactive SSH Tunnel - 跨平台 SSH 隧道管理器，基于纯 Go 实现，�
 
 ## 界面预览
 
-![inTun 交互式 SSH 隧道 TUI 预览](docs/assets/intun-preview.webp)
+![V2 隧道状态、SFTP 传输与映射向导，使用示例数据](docs/assets/intun-preview.webp)
 
 ## 功能特性
 
 - **TCP 与 UDP 转发**：本地与远程 TCP/UDP 转发，以及动态 SOCKS5 TCP 代理 (-D)
 - **纯 Go SSH 实现**：不依赖系统 ssh/plink，完全跨平台
 - **实时监控**：上下行流量统计 (TX/RX)、传输速率、网络延迟
-- **完整 OpenSSH 配置**：支持别名、通配符、`Include`、多个密钥、`IdentityAgent`、`IdentitiesOnly` 和 `ProxyJump`
+- **OpenSSH 配置解析**：支持别名、通配符、`Include`、多个密钥、`IdentityAgent`、`IdentitiesOnly` 和 `ProxyJump`
 - **主机发现**：可按别名、地址、用户和 `#!! GroupLabels` 搜索；没有配置文件时也可直接输入 `user@host:port`
 - **交互式主机密钥验证**：首次连接时确认主机密钥指纹。保存前再次核对 `known_hosts`，遇到密钥冲突时拒绝连接。
 - **完整认证流程**：支持 SSH agent、未加密/加密私钥、密码和 keyboard-interactive
-- **连接健康检测**：SSH/TCP 双重保活，连接断开自动提示重连
+- **连接健康检测**：SSH/TCP 双重保活，断线显示错误原因，按 `r` 手动重连
 - **远程隧道 LAN 目标**：本地目标和远程监听均支持 `ip:port` 格式
 - **安全 SFTP 管理器**：响应式本地/远程浏览、原子覆盖、单次目录扫描计划、跳过非普通文件、取消操作和所有方向的覆盖确认
 - **键盘驱动界面**：快捷键操作，高效导航
@@ -58,7 +58,9 @@ make install    # 构建并复制到 /usr/local/bin/
 
 ### 预编译二进制
 
-从 [Releases](https://github.com/spance/intun/releases) 页面下载最新版本。
+从 [Releases](https://github.com/spance/intun/releases) 选择与系统和处理器匹配的构建，安装前核对 SHA-256。本分支介绍 V2，标有 RC 的预发布版不等于最新稳定版。V2 可用 `intun --version` 查看版本。
+
+**从 V1 升级？** 保留原程序，退出后备份已有的隧道历史。TCP 和 SFTP 不需要在服务端安装 inTun；使用 UDP 时，需将匹配的程序放到远端账号非交互会话的 `PATH` 中。详见[升级、部署与回退](docs/upgrade.md)。
 
 ## 快速开始
 
@@ -144,7 +146,7 @@ SFTP 界面：
 | `q` / `Esc` | 关闭预览或退出 SFTP |
 | `Enter` / `Esc` | 确认传输结果通知 |
 
-从 **Local** 面板发起同步是上传，从 **Remote** 面板发起同步是下载。目录同步和文件覆盖都需要确认。覆盖授权只适用于扫描时在目标路径发现的普通文件。确认后若出现新的同名目标，单文件传输会停止，目录同步则跳过该项。
+从 **Local** 面板发起同步是上传，从 **Remote** 面板发起同步是下载。目录同步和文件覆盖都需要确认。若出现新的同名目标，或检测到计划内文件发生变化，单文件传输会停止，目录同步则跳过该项。请检查相关路径后重新发起同步。详见[文件校验与限制](docs/design/sftp-transfer.md)。
 
 目录同步跳过软链接、特殊文件以及无法访问的条目，并在结果中列出跳过情况。取消操作或连接中断会停止传输。已经写入完成的文件会保留，未复制完成的文件不会替换目标。
 
@@ -193,7 +195,7 @@ Host myserver
 - **UDP 角色**: `PeerRelay` 负责监听端口和客户端 association，`TargetRelay` 为每个 association 管理独立的目标 socket；本地与远程模式会交换两种角色所在的位置
 - **统计监控**: 每秒采样速率。断线时结算最后一段流量，重连后继续累计 TX/RX 总量。
 - **SSH 探活**: 连接建立时测一次 RTT，之后每 30 秒巡检。本端发送数据后持续收不到 SSH 数据时，会[提前检查链路](docs/troubleshooting.md#silent-network-loss)。
-- **TUI 架构**: 领域状态分组、类型化异步命令、过期结果 ID、viewport 隧道列表和需确认的结果弹窗
+- **TUI 架构**: 领域状态分组、类型化异步命令、过期结果 ID、隧道列表可见行渲染和需确认的结果弹窗
 - **SFTP 安全性**: 临时文件原子替换、按目标路径授权覆盖、禁止覆盖式重命名、会话内不可变同步计划和基于 context 的取消
 
 ## 开发
@@ -221,6 +223,10 @@ make e2e
 
 # 发版门禁：代码检查、OpenSSH、终端、完整回归与连续启停
 make acceptance
+
+# 可选：混合负载耐久测试与性能测量
+make endurance DURATION=30m
+make perf
 
 # 注入版本号
 VERSION=$(git describe --tags)
