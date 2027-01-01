@@ -22,7 +22,7 @@ func TestTunnelColorHierarchy(t *testing.T) {
 		list := tunnels.New(&listControlsStub{items: []tunnel.Snapshot{item}})
 		lines := strings.Split(list.View(list.Frame(), 120, 16), "\n")
 		assertCellColors(t, lines[2], "Running", theme.ColorPanel, theme.ColorSuccess)
-		assertCellColors(t, lines[2], "RTT", tone, nil)
+		assertCellColors(t, lines[3], "RTT", tone, nil)
 		assertCellColors(t, lines[3], "[::1]", theme.ColorMuted, nil)
 		assertCellColors(t, lines[3], "443", theme.ColorSelected, nil)
 		assertCellColors(t, lines[3], "REMOTE", theme.ColorRemote, nil)

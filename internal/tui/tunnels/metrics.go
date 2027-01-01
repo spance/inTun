@@ -23,8 +23,12 @@ type tunnelMetrics struct {
 
 func metricsFor(t tunnel.Snapshot, width int) tunnelMetrics {
 	var m tunnelMetrics
-	if t.LatencyKnown {
-		m.latency = latencyStyle(t.Latency).Render(fmt.Sprintf("RTT %dms", t.Latency.Milliseconds()))
+	if t.Status == tunnel.StatusRunning && t.LatencyKnown {
+		label := fmt.Sprintf("RTT %dms", t.Latency.Milliseconds())
+		if t.Latency >= 100*time.Second {
+			label = "RTT >=100s" // Keep even an outlier inside the 11-cell inline field.
+		}
+		m.latency = latencyStyle(t.Latency).Render(label)
 	}
 	col := min(metricWidth, (width-len(metricGap))/2)
 	tx, rx := theme.AccentStyle, theme.RemoteStyle
@@ -36,6 +40,28 @@ func metricsFor(t tunnel.Snapshot, width int) tunnelMetrics {
 	m.totals = metricField("TX", t.UploadBytes, "  ", tx, col) + metricGap +
 		metricField("RX", t.DownloadBytes, "  ", rx, col)
 	return m
+}
+
+// detailColumns reserves the right side of both lines before fitting the name
+// and route. An empty route suffix moves traffic below the endpoints.
+func (m tunnelMetrics) detailColumns(width int, status string) (heading, route string) {
+	const (
+		qualityWidth = 12 // Padded "Connecting", the widest badge.
+		inlineWidth  = components.InlineRouteWidth + len(metricGap) + metricPairWidth
+	)
+	switch {
+	case width >= inlineWidth+len(metricGap)+qualityWidth:
+		badge := lipgloss.PlaceHorizontal(qualityWidth, lipgloss.Center, status)
+		rtt := lipgloss.PlaceHorizontal(qualityWidth, lipgloss.Center, m.latency)
+		return badge + metricGap + m.rates, rtt + metricGap + m.totals
+	case width >= inlineWidth:
+		rtt := lipgloss.PlaceHorizontal(11, lipgloss.Right, m.latency)
+		return status + metricGap + rtt + metricGap + m.rates, m.totals
+	case width >= 44 && m.latency != "":
+		return m.latency + metricGap + status, ""
+	default:
+		return status, ""
+	}
 }
 
 func latencyStyle(rtt time.Duration) lipgloss.Style {

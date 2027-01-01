@@ -27,17 +27,16 @@ func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) str
 	inner := width - style.GetHorizontalFrameSize()
 	available := height - style.GetVerticalFrameSize()
 	metrics := metricsFor(t, inner)
-	// Wide terminals place rates over totals. Stack the same fields before
-	// sacrificing either endpoint, a port, or the trailing RX column.
-	wide := inner >= metricPairWidth+54
+	headingRight, routeRight := metrics.detailColumns(inner, statusBadge(t.Status, focused))
+	inline := routeRight != ""
 	routeWidth := inner
-	if wide {
-		routeWidth -= metricPairWidth + 2
+	if inline {
+		routeWidth -= lipgloss.Width(routeRight) + len(metricGap)
 	}
-	lines := []string{tunnelHeading(t, metrics, inner, focused, wide)}
+	lines := []string{tunnelHeading(t, headingRight, inner, focused)}
 	route := components.RouteLines(t.Forward, routeWidth)
-	if wide {
-		route[0] = components.SplitLine(route[0], metrics.totals, inner)
+	if inline {
+		route[0] = components.FitLine(route[0], routeWidth) + metricGap + routeRight
 	}
 	lines = append(lines, route...)
 	var detail []string
@@ -48,7 +47,7 @@ func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) str
 	} else {
 		detail = []string{renderTunnelFlowLine(t, l.history[t.ID], inner)}
 	}
-	if !wide {
+	if !inline {
 		if rows := metrics.lines(inner); len(lines)+len(rows)+len(detail) <= available {
 			lines = append(lines, rows...)
 		} else if len(lines)+1+len(detail) <= available || (t.Status == tunnel.StatusRunning && len(lines) < available) {
@@ -59,25 +58,23 @@ func (l *List) renderRow(t tunnel.Snapshot, width, height int, focused bool) str
 	return style.Render(strings.Join(lines[:min(len(lines), max(1, available))], "\n"))
 }
 
-func tunnelHeading(t tunnel.Snapshot, metrics tunnelMetrics, width int, focused, wide bool) string {
-	badge := lipgloss.NewStyle().Foreground(statusColor(t.Status)).Bold(true).Padding(0, 1)
+func statusBadge(status tunnel.Status, focused bool) string {
+	badge := lipgloss.NewStyle().Foreground(statusColor(status)).Bold(true).Padding(0, 1)
 	if focused {
-		badge = theme.Badge(statusColor(t.Status))
+		badge = theme.Badge(statusColor(status))
 	}
-	status := badge.Render(t.Status.String())
-	right := status
-	if wide {
-		right = status + "  " + lipgloss.PlaceHorizontal(11, lipgloss.Right, metrics.latency) + "  " + metrics.rates
-	} else if width >= 44 && metrics.latency != "" {
-		right = metrics.latency + "  " + status
-	}
+	return badge.Render(status.String())
+}
+
+func tunnelHeading(t tunnel.Snapshot, right string, width int, focused bool) string {
+	left := width - lipgloss.Width(right)
 	prefix := theme.MutedStyle.Render(fmt.Sprintf("#%d ", t.ID))
-	name := components.TruncateMiddle(t.Name, width-lipgloss.Width(right)-lipgloss.Width(prefix)-1)
+	name := components.TruncateMiddle(t.Name, left-lipgloss.Width(prefix)-len(metricGap))
 	nameStyle := theme.SelectedStyle
 	if t.Status == tunnel.StatusStopped {
 		nameStyle = theme.MutedStyle.Bold(focused)
 	}
-	return components.SplitLine(prefix+nameStyle.Render(name), right, width)
+	return components.FitLine(prefix+nameStyle.Render(name), left) + right
 }
 
 func statusColor(status tunnel.Status) color.Color {

@@ -27,18 +27,33 @@ func checkedPage(t *testing.T, m Model) string {
 func TestAdaptiveTunnelEndpointsAndMetrics(t *testing.T) {
 	m := newTestModel(nil)
 	defer m.Close()
-	item := tunnel.Snapshot{ID: 27, Name: "edge.example.com", Status: tunnel.StatusRunning, LatencyKnown: true, Latency: 25 * time.Millisecond,
+	item := tunnel.Snapshot{
+		ID: 27, Name: strings.Repeat("edge-\u8282\u70b9.", 20) + "example.com",
+		Status: tunnel.StatusRunning, LatencyKnown: true, Latency: 25 * time.Millisecond,
 		UploadSpeed: 35000, DownloadSpeed: 74000, UploadBytes: 2 << 20, DownloadBytes: 6 << 20,
-		Forward: session.ForwardSpec{Type: session.Remote, Protocol: session.UDP, LocalAddr: "[2001:db8:123:456::1]:65432", RemoteAddr: "example-gateway.localhost:54321"}}
+		Forward: session.ForwardSpec{
+			Type: session.Remote, Protocol: session.UDP,
+			LocalAddr: "[2001:db8:123:456::1]:65432", RemoteAddr: strings.Repeat("gateway.", 18) + "example.com:54321",
+		},
+	}
 	list := &listControlsStub{items: []tunnel.Snapshot{item}}
 	m.list = tunnels.New(list)
-	for _, width := range []int{32, 36, 40, 48, 52, 56, 64, 66, 80, 87, 88, 90, 110, 164} {
+	for _, width := range []int{32, 36, 40, 47, 48, 52, 55, 56, 64, 66, 80, 87, 88, 90, 101, 102, 103, 110, 164} {
 		m.resize(width, 13)
 		content := checkedPage(t, m)
-		for _, want := range []string{"UDP REMOTE", "LOCAL", ":65432", ":54321", "TX", "RX", "Running", "Quit"} {
+		for _, want := range []string{"#27 edge-", "UDP REMOTE", "LOCAL", ":65432", ":54321", "TX", "RX", "Running", "Quit"} {
 			if !strings.Contains(content, want) {
 				t.Fatalf("missing %q at %d:\n%s", want, width, content)
 			}
+		}
+		wantRTT := -1
+		if width >= 102 {
+			wantRTT = lineIndex(content, "UDP REMOTE")
+		} else if width >= 48 {
+			wantRTT = lineIndex(content, "Running")
+		}
+		if lineIndex(content, "RTT 25ms") != wantRTT || strings.Count(content, "RTT") > 1 {
+			t.Fatalf("misplaced RTT at %d:\n%s", width, content)
 		}
 		if width >= 88 {
 			rows := strings.Split(content, "\n")

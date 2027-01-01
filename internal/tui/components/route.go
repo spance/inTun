@@ -68,6 +68,9 @@ func tunnelTypeLabel(t session.TunnelType, protocol session.NetworkProtocol) str
 	return strings.ToUpper(t.String())
 }
 
+// InlineRouteWidth is the minimum width at which RouteLines guarantees a single line.
+const InlineRouteWidth = 52
+
 // RouteLines keeps the listener first in the wizard, details and compact grid.
 // Fit the plain addresses before styling to keep both ports visible.
 func RouteLines(spec session.ForwardSpec, width int) []string {
@@ -80,7 +83,7 @@ func RouteLines(spec session.ForwardSpec, width int) []string {
 		room--
 	}
 	if lipgloss.Width(r.listen)+lipgloss.Width(r.target) > room {
-		if width < 52 {
+		if width < InlineRouteWidth {
 			r.target = TruncateMiddle(r.target, width-5-len(r.side))
 			return []string{first + addressText(TruncateMiddle(r.listen, left), theme.SelectedStyle), r.destination()}
 		}
