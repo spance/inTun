@@ -138,8 +138,8 @@ func TestTunnelListKeepsVariableHeightSelectionInView(t *testing.T) {
 		}
 		frame.items[i] = item
 	}
-	for _, width := range []int{40, 120} {
-		for _, height := range []int{5, 8, 11, 18, 27} {
+	for _, width := range []int{32, 40, 120} {
+		for _, height := range []int{2, 3, 4, 5, 8, 11, 18, 27} {
 			for _, selected := range []int{0, 1, 50, 51, 98, 99} {
 				frame.selected = selected
 				content := strings.TrimSuffix(list.View(frame, width, height), "\n")

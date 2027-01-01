@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
 	"github.com/spance/intun/internal/tui/components"
 	"github.com/spance/intun/internal/tui/theme"
@@ -27,14 +26,11 @@ type List struct {
 	compact  bool
 	offset   int
 	history  map[int][]int64
-	viewport viewport.Model
 }
 
 // New binds the list to a snapshot source and its lifecycle controls.
 func New(controls Controls) List {
-	v := viewport.New()
-	v.FillHeight = false
-	return List{controls: controls, viewport: v}
+	return List{controls: controls}
 }
 
 // Frame keeps the summary, selected row and shortcuts on the same snapshot.
@@ -96,11 +92,12 @@ func (l *List) View(frame Frame, width, height int) string {
 		}
 		return l.renderRow(frame.items[i], width, height, false)
 	})
-	viewport := l.viewport
-	viewport.SetWidth(width)
-	viewport.SetHeight(min(height, lipgloss.Height(rows)))
-	viewport.SetContent(rows)
-	return summary + viewport.View() + "\n"
+	// Rows are already width-bounded and paginated. Only the focused row's
+	// frame can exceed the budget when fewer than three lines are available.
+	if lipgloss.Height(rows) > height {
+		rows = lipgloss.NewStyle().MaxHeight(height).Render(rows)
+	}
+	return summary + rows + "\n"
 }
 
 // Three detail lines and two borders, plus optional error details.
