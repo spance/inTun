@@ -111,6 +111,8 @@ func (a *Terminal) Resize(w, h uint16) {
 	}
 }
 
+func (a *Terminal) PID() int { return a.pt.pid() }
+
 func (a *Terminal) Exit() {
 	a.t.Helper()
 	a.record("wait for clean exit")
@@ -121,6 +123,22 @@ func (a *Terminal) Exit() {
 		}
 	case <-time.After(Timeout):
 		a.t.Fatal("process did not exit")
+	}
+}
+
+// Kill is for crash-consistency tests: the child must not run deferred cleanup.
+func (a *Terminal) Kill() {
+	a.t.Helper()
+	if err := a.pt.kill(); err != nil {
+		a.t.Fatal(err)
+	}
+	select {
+	case <-a.done:
+		if a.exitErr == nil {
+			a.t.Fatal("expected abnormal exit")
+		}
+	case <-time.After(Timeout):
+		a.t.Fatal("child survived forced termination")
 	}
 }
 

@@ -19,4 +19,4 @@ ENV INTUN_E2E_BIN=/usr/local/bin/intun
 USER tester
 WORKDIR /home/tester
 ENTRYPOINT ["/usr/local/bin/acceptance"]
-CMD ["-test.v", "-test.timeout=5m", "-test.skip=^TestSoak$"]
+CMD ["-test.v", "-test.timeout=9m", "-test.skip=^TestSoak$"]

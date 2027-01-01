@@ -13,37 +13,50 @@ import (
 // Link controls the encrypted stream without interpreting SSH packets.
 type Link struct {
 	*Endpoint
-	epoch          atomic.Uint64
-	armed          atomic.Bool
+	up, down atomic.Uint64
+	pause    atomic.Pointer[pauseGate]
+}
+
+type pauseGate struct {
+	remaining      atomic.Int64
 	paused, resume chan struct{}
-	once           sync.Once
+	release        sync.Once
+}
+
+// Only the read crossing the threshold pauses, even on concurrent streams.
+func (g *pauseGate) reached(n int) bool {
+	if g == nil {
+		return false
+	}
+	for left := g.remaining.Load(); left > 0; left = g.remaining.Load() {
+		if g.remaining.CompareAndSwap(left, left-int64(n)) {
+			return left <= int64(n)
+		}
+	}
+	return false
 }
 
 func (s *Endpoint) Intercept(t *testing.T, download bool) *Link {
 	t.Helper()
-	p := &Link{Endpoint: listen(t, s.Workspace), paused: make(chan struct{}), resume: make(chan struct{})}
+	p := &Link{Endpoint: listen(t, s.Workspace)}
 	p.host = s.host
 	p.Config(t, p.Profile("lab"))
 	p.Trust(t)
 	ctx := t.Context()
 	p.serve(t, func(client *net.TCPConn) {
-		epoch := p.epoch.Load()
+		up, down := p.up.Load(), p.down.Load()
 		server, err := net.DialTimeout("tcp4", s.Address(), 3*time.Second)
 		if err != nil {
 			return
 		}
 		defer server.Close()
-		src, dst := net.Conn(server), net.Conn(client)
-		if !download {
-			src, dst = dst, src
-		}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			p.forward(ctx, src, dst, epoch, false)
+			p.forward(ctx, server, client, &p.up, up, !download)
 			_ = server.Close()
 		}()
-		p.forward(ctx, dst, src, epoch, true)
+		p.forward(ctx, client, server, &p.down, down, download)
 		_ = server.Close()
 		_ = client.Close()
 		<-done
@@ -53,26 +66,28 @@ func (s *Endpoint) Intercept(t *testing.T, download bool) *Link {
 
 // Blackhole silently discards both directions of existing sessions. A fresh
 // connection can use the same endpoint, as after a NAT mapping change.
-func (p *Link) Blackhole() { p.epoch.Add(1) }
+func (p *Link) Blackhole() {
+	p.LoseUpstream()
+	p.LoseDownstream()
+}
 
-func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader, epoch uint64, canPause bool) {
+func (p *Link) LoseUpstream()   { p.up.Add(1) }
+func (p *Link) LoseDownstream() { p.down.Add(1) }
+
+func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader, generation *atomic.Uint64, epoch uint64, canPause bool) {
 	buf := make([]byte, 32768)
-	var total int
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			if canPause && p.armed.Load() {
-				total += n
-				if total >= 65536 && p.armed.CompareAndSwap(true, false) {
-					close(p.paused)
-					select {
-					case <-p.resume:
-					case <-ctx.Done():
-						return
-					}
+			if g := p.pause.Load(); canPause && g.reached(n) {
+				close(g.paused)
+				select {
+				case <-g.resume:
+				case <-ctx.Done():
+					return
 				}
 			}
-			if p.epoch.Load() == epoch {
+			if generation.Load() == epoch {
 				if _, err := dst.Write(buf[:n]); err != nil {
 					return
 				}
@@ -84,12 +99,22 @@ func (p *Link) forward(ctx context.Context, dst io.Writer, src io.Reader, epoch 
 	}
 }
 
-func (p *Link) Arm()    { p.armed.Store(true) }
-func (p *Link) Resume() { p.once.Do(func() { close(p.resume) }) }
+func (p *Link) Arm()       { p.arm(65536) }
+func (p *Link) PauseNext() { p.arm(1) }
+func (p *Link) arm(size int64) {
+	g := &pauseGate{paused: make(chan struct{}), resume: make(chan struct{})}
+	g.remaining.Store(size)
+	p.pause.Store(g)
+}
+func (p *Link) Resume() {
+	if g := p.pause.Load(); g != nil {
+		g.release.Do(func() { close(g.resume) })
+	}
+}
 func (p *Link) Wait(t *testing.T) {
 	t.Helper()
 	select {
-	case <-p.paused:
+	case <-p.pause.Load().paused:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no transfer passed through the fault link")
 	}

@@ -13,7 +13,12 @@ func (a *Terminal) Screen() string {
 
 func (a *Terminal) Expect(parts ...string) string {
 	a.t.Helper()
-	return a.Until(strings.Join(parts, ", "), func(s string) bool {
+	return a.ExpectWithin(Timeout, parts...)
+}
+
+func (a *Terminal) ExpectWithin(timeout time.Duration, parts ...string) string {
+	a.t.Helper()
+	return a.until(timeout, strings.Join(parts, ", "), func(s string) bool {
 		for _, p := range parts {
 			if !strings.Contains(s, p) {
 				return false
@@ -26,8 +31,13 @@ func (a *Terminal) Expect(parts ...string) string {
 // Until wakes on PTY output. Events may coalesce; always recheck the screen.
 func (a *Terminal) Until(label string, match func(string) bool) string {
 	a.t.Helper()
+	return a.until(Timeout, label, match)
+}
+
+func (a *Terminal) until(timeout time.Duration, label string, match func(string) bool) string {
+	a.t.Helper()
 	a.record("expect " + label)
-	deadline := time.NewTimer(Timeout)
+	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
 		screen := a.Screen()

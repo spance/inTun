@@ -39,6 +39,7 @@ func startProcess(cmd *exec.Cmd, cols, rows uint16) (*process, error) {
 }
 
 func (p *process) kill() error { return p.child.Kill() }
+func (p *process) pid() int    { return p.child.Pid }
 
 func (p *process) wait() error {
 	state, err := p.child.Wait()

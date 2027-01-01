@@ -104,14 +104,26 @@ func TestTunnelSelection(t *testing.T) {
 	probe.Released(t, "tcp", second)
 }
 
-func TestProxyJump(t *testing.T) {
-	end := openSSH(t)
+func viaJump(t *testing.T, end *lab.Endpoint, intercept bool) (*lab.Endpoint, *lab.Link) {
+	t.Helper()
 	jump := lab.Prepare(t, lab.New(t, binary), nil)
 	// Use the same disposable client identity at each hop, distinct host keys.
 	lab.Write(t, filepath.Join(jump.SSH, "authorized"), read(t, filepath.Join(end.SSH, "authorized")))
 	jump.ServeSSH(t)
-	end.Config(t, end.Profile("lab")+" ProxyJump bastion\n"+jump.Profile("bastion"))
+	peer := jump
+	var link *lab.Link
+	if intercept {
+		link = jump.Intercept(t, false)
+		peer = link.Endpoint
+	}
+	end.Config(t, end.Profile("lab")+" ProxyJump bastion\n"+peer.Profile("bastion"))
 	lab.Write(t, filepath.Join(end.SSH, "known_hosts"), append(read(t, filepath.Join(end.SSH, "known_hosts")), read(t, filepath.Join(jump.SSH, "known_hosts"))...))
+	return jump, link
+}
+
+func TestProxyJump(t *testing.T) {
+	end := openSSH(t)
+	jump, _ := viaJump(t, end, false)
 	jump.Hold()
 	a := pages.App{Terminal: end.Start(t)}
 	listen := probe.Address(t, "tcp")

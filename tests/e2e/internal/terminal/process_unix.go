@@ -28,3 +28,4 @@ func (p *process) Resize(cols, rows int) error {
 
 func (p *process) wait() error { return p.cmd.Wait() }
 func (p *process) kill() error { return p.cmd.Process.Kill() }
+func (p *process) pid() int    { return p.cmd.Process.Pid }

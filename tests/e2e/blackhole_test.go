@@ -8,52 +8,104 @@ import (
 	"github.com/spance/intun/tests/e2e/internal/lab"
 	"github.com/spance/intun/tests/e2e/internal/pages"
 	"github.com/spance/intun/tests/e2e/internal/probe"
+	"github.com/spance/intun/tests/e2e/internal/terminal"
 )
 
-func testBlackhole(t *testing.T) {
-	t.Run("TCP", func(t *testing.T) {
-		s := openSSH(t)
-		listen := probe.Address(t, "tcp")
-		target := probe.HTTPServer(t)
-		checkSilentLoss(t, s, pages.LocalTCP, "tcp", listen, target, func() {
-			if err := probe.HTTP(listen, []byte("echo")); err != nil {
-				t.Fatal(err)
-			}
-		})
-	})
-	t.Run("UDP", func(t *testing.T) {
-		s := relayFixture(t, lab.RelayHost{})
-		listen := probe.Address(t, "udp")
-		target := probe.UDPServer(t)
-		checkSilentLoss(t, s, pages.LocalUDP, "udp", listen, target.Addr, func() {
-			target.Exchange(t, listen)
-		})
-	})
+type lossCase struct {
+	name       string
+	mode       pages.Mode
+	drop       func(*lab.Link)
+	idle, jump bool
 }
 
-func checkSilentLoss(t *testing.T, s *lab.Endpoint, mode pages.Mode, network, listen, target string, exchange func()) {
-	t.Helper()
-	link := s.Intercept(t, false)
+func testBlackhole(t *testing.T) {
+	for _, tc := range []lossCase{
+		{name: "TCP", mode: pages.LocalTCP},
+		{name: "UDP", mode: pages.LocalUDP},
+		{name: "SOCKSUpstream", mode: pages.Dynamic, drop: (*lab.Link).LoseUpstream},
+		{name: "UDPDownstream", mode: pages.LocalUDP, drop: (*lab.Link).LoseDownstream},
+		{name: "ProxyJump", mode: pages.LocalTCP, jump: true},
+		{name: "Idle", mode: pages.LocalTCP, idle: true},
+		{name: "RemoteTCP", mode: pages.RemoteTCP},
+		{name: "RemoteUDP", mode: pages.RemoteUDP},
+	} {
+		t.Run(tc.name, tc.check)
+	}
+}
+
+func (tc lossCase) check(t *testing.T) {
+	var s *lab.Endpoint
+	var target, listen, network string
+	var exchange func()
+	if tc.mode == pages.LocalUDP || tc.mode == pages.RemoteUDP {
+		s = relayFixture(t, lab.RelayHost{})
+		echo := probe.UDPServer(t)
+		network, target = "udp", echo.Addr
+		exchange = func() { echo.Exchange(t, listen) }
+	} else {
+		s = openSSH(t)
+		network, target = "tcp", probe.HTTPServer(t)
+		exchange = func() {
+			addr, proxy := listen, ""
+			if tc.mode == pages.Dynamic {
+				addr, proxy = target, listen
+			}
+			if err := probe.HTTPVia(proxy, addr, []byte("echo")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	var link *lab.Link
+	if tc.jump {
+		_, link = viaJump(t, s, true)
+	} else {
+		link = s.Intercept(t, false)
+	}
+	listen = probe.Address(t, network)
 	a := pages.App{Terminal: s.Start(t)}
-	a.Map(mode, listen, target)
-	a.Expect("Running")
+	a.Map(tc.mode, listen, target)
+	a.Expect("Running", "RTT")
 	exchange()
 
-	link.Blackhole()
+	quiet := tc.idle || tc.mode == pages.RemoteTCP || tc.mode == pages.RemoteUDP
+	if quiet {
+		// Let channel teardown and its one-second early-probe window pass.
+		time.Sleep(2 * time.Second)
+	}
+	if tc.drop == nil {
+		tc.drop = (*lab.Link).Blackhole
+	}
+	tc.drop(link)
 	start := time.Now()
-	client, err := net.DialTimeout(network, listen, time.Second)
-	if err != nil {
-		t.Fatal(err)
+	// Remote traffic alone cannot wake the client across a dead SSH path.
+	budget := terminal.Timeout
+	if quiet {
+		budget = 40 * time.Second
 	}
-	defer client.Close()
-	if _, err := client.Write([]byte("after outage")); err != nil {
-		t.Fatal(err)
+	if tc.mode == pages.Dynamic {
+		if err := probe.HTTPVia(listen, target, []byte("after outage")); err == nil {
+			t.Fatal("request crossed a stalled SOCKS tunnel")
+		}
+	} else if !tc.idle {
+		c, err := net.DialTimeout(network, listen, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := c.Write([]byte("after outage")); err != nil {
+			t.Fatal(err)
+		}
 	}
-	a.Expect("Error", "keepalive timed out", "Reconnect")
-	t.Logf("traffic to visible timeout: %s", time.Since(start).Round(time.Millisecond))
-	probe.Released(t, network, listen)
+	a.ExpectWithin(budget-time.Since(start), "Error", "keepalive timed out", "Reconnect")
+	elapsed := time.Since(start)
+	if elapsed > budget || (tc.idle && elapsed < 25*time.Second) {
+		t.Fatalf("visible timeout after %s, budget %s", elapsed, budget)
+	}
+	t.Logf("outage to visible timeout: %s", elapsed.Round(time.Millisecond))
 	sessions(t, s, 0)
-
+	sessions(t, link.Endpoint, 0)
+	probe.Released(t, network, listen)
 	a.Send("r")
 	a.Expect("Running")
 	exchange()

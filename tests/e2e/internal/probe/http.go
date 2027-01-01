@@ -17,6 +17,15 @@ func HTTPServer(t *testing.T) string {
 	return httpServer(t, nil)
 }
 
+func StartHTTPAt(t *testing.T, address string) {
+	t.Helper()
+	l, err := net.Listen("tcp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer(t, l)
+}
+
 func httpServer(t *testing.T, listener net.Listener) string {
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/echo" || r.Method != "POST" {
