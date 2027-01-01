@@ -68,7 +68,9 @@ set failed [catch {
     send -- "?"
     resize 30 145
     send -- "\t"
-    see "Connection failed"
+    # The detailed row shows the dial failure for the closed SSH port.
+    see "dial tcp 127.0.0.1:$port"
+    see "connection refused"
     send -- "\033\[100;1:1u"
     see "No tunnels"
     send -- "q"
