@@ -56,6 +56,40 @@ func TestDialogsUseFocusedPanelBorder(t *testing.T) {
 	}
 }
 
+func TestHelpStartsWithFullBuildVersion(t *testing.T) {
+	m := newTestModel(nil)
+	defer m.Close()
+	for _, tc := range []struct {
+		screen  components.Screen
+		version string
+	}{
+		{components.ScreenMain, "v1.2.0-52-g8d7901b-dirty"},
+		{components.ScreenSelectHost, "v2.0.0-rc.1"},
+		{components.ScreenSelectType, ""},
+		{components.ScreenSFTP, "v2.0.0-rc.1-123-g" + strings.Repeat("a", 40) + "-dirty"},
+	} {
+		m.screen, m.version = tc.screen, tc.version
+		m.resize(100, 30)
+		m = updateModel(m, keyMsg("?"))
+		view := checkedPage(t, m)
+		var content []string
+		for _, line := range strings.Split(view, "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "│") {
+				content = append(content, strings.Trim(line, " │"))
+			}
+		}
+		heading := "Keys  " + m.screenName()
+		if m.version != "" {
+			heading = m.version + "\n" + heading
+		}
+		if !strings.HasPrefix(strings.Join(content, "\n"), "\n"+heading+"\n") {
+			t.Fatalf("%s: unexpected first lines in help:\n%s", m.screenName(), view)
+		}
+		m = updateModel(m, keyEsc())
+	}
+}
+
 func TestRenderModalKeepsBorderAligned(t *testing.T) {
 	body := strings.Join([]string{
 		lipgloss.NewStyle().Background(lipgloss.Color("#D29922")).Render("Confirm Exit"),

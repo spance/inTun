@@ -189,10 +189,11 @@ func TestCompactTableKeepsSelectionAndUsesVisiblePageSize(t *testing.T) {
 func TestShortDialogsAndHelpKeepActionsVisible(t *testing.T) {
 	m := newTestModelWithTunnel()
 	defer m.Close()
+	m.version = "v1.2.0-52-g8d7901b-dirty"
 	m.resize(32, 8)
 	m = updateModel(m, keyMsg("?"))
 	m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
-	if body := checkedPage(t, m); !strings.Contains(body, "Esc") || !strings.Contains(body, "First / last") {
+	if body := checkedPage(t, m); !strings.Contains(body, m.version) || !strings.Contains(body, "Esc") || !strings.Contains(body, "First / last") {
 		t.Fatal(body)
 	}
 	m = updateModel(m, keyEsc())
@@ -207,6 +208,26 @@ func TestShortDialogsAndHelpKeepActionsVisible(t *testing.T) {
 	m = updateModel(m, keyEsc())
 	if m.modalOffset != 0 {
 		t.Fatal("scroll position leaked across dialogs")
+	}
+}
+
+func TestWrappedHelpVersionLeavesShortcutsReachable(t *testing.T) {
+	m := newTestModelWithTunnel()
+	defer m.Close()
+	m.version = "v2.0.0-rc.1-123-g0123456789ab-dirty"
+	m.resize(32, 8)
+	m = updateModel(m, keyMsg("?"))
+	for _, height := range []int{8, 12} {
+		m.resize(32, height)
+		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
+		body := checkedPage(t, m)
+		if !strings.Contains(body, m.version[:28]) || !strings.Contains(body, m.version[28:]) || !strings.Contains(body, "Esc  Close") {
+			t.Fatalf("version clipped at 32x%d:\n%s", height, body)
+		}
+		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
+		if body = checkedPage(t, m); !strings.Contains(body, "First / last") || !strings.Contains(body, "Esc  Close") {
+			t.Fatalf("last shortcut unreachable at 32x%d:\n%s", height, body)
+		}
 	}
 }
 

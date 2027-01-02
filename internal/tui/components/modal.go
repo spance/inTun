@@ -95,6 +95,17 @@ func modalFrame(screenWidth, preferred int) lipgloss.Style {
 	return theme.Panel(width, 0, true).Padding(1, padding)
 }
 
+// MeasureModal grows a pre-styled dialog to fit its longest unbroken line
+// when possible. The returned content dimensions exclude borders and padding.
+func MeasureModal(screenWidth, screenHeight, preferred, lineWidth int) (width, cols, rows int) {
+	frame := modalFrame(screenWidth, preferred)
+	if wanted := lineWidth + frame.GetHorizontalFrameSize(); wanted > preferred {
+		frame = modalFrame(screenWidth, wanted)
+	}
+	width = frame.GetWidth()
+	return width, max(1, width-frame.GetHorizontalFrameSize()), max(1, screenHeight-frame.GetVerticalFrameSize())
+}
+
 // RenderModal frames pre-styled lines whose scrolling is managed by the caller.
 func RenderModal(screenWidth int, body string, modalWidth int) ModalView {
 	return drawModal(modalFrame(screenWidth, modalWidth), strings.Split(body, "\n"))

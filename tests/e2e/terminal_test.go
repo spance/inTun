@@ -10,9 +10,18 @@ import (
 
 func TestTerminal(t *testing.T) {
 	t.Run("HelpAndResize", func(t *testing.T) {
-		a := lab.New(t, binary).Start(t)
+		w := lab.New(t, binary)
+		out, err := w.Command("--version").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		version, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "inTun ")
+		if !ok || version == "" {
+			t.Fatalf("unexpected version output: %q", out)
+		}
+		a := w.Start(t)
 		a.Send("?")
-		a.Expect("Keys", "Esc")
+		a.Expect(version, "Keys", "Esc")
 		a.Send("?")
 		a.Expect("No tunnels")
 		a.Resize(28, 6)
