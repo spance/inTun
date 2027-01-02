@@ -16,15 +16,18 @@ A workflow definition is not evidence of a successful run.
    trends from [endurance](acceptance.md#endurance); compare like-for-like
    [measurements](performance.md). A cross-build is not native evidence.
 3. Review tracked and proposed files, including every preview frame, test
-   fixtures, shell output and generated release notes. Block credentials,
+   fixtures, shell output and release notes. Add a nonempty `## <tag>` section
+   to `CHANGELOG.md` (including for an RC). Use absolute links and preview
+   the exact body with `bash scripts/release.sh notes <tag>`. Block credentials,
    private keys, tokens, personal paths, usernames, machine names and private
    domains or addresses. Use disposable lab identities and example domains.
    Gitleaks checks history and the working tree; it cannot review pixels or
    decide which names are private. Inspect packaged binaries for local paths.
-4. Rehearse [Build and Release](../.github/workflows/release.yml) via manual
-   dispatch on the frozen revision once that trigger is available on the
-   default branch. Dispatch builds `dev-<revision>`, never publishes, and
-   uploads `verified-bundle` for seven days. Review all five jobs. Rehearsal
+4. Rehearse [Build and Release](../.github/workflows/release.yml) by pushing
+   the frozen revision to `release/<tag>` (for example, `release/v2.0.0`) or
+   by manual dispatch. The branch push also checks the matching release notes.
+   Both build `dev-<revision>`, never publish and upload `verified-bundle`
+   for seven days. Review all five jobs. Rehearsal
    is not proof for a differently versioned tag build.
 5. **Stop for approval** of the exact revision, tag and release notes.
    A tag push starts publishing automatically. Never push a disposable tag
@@ -58,7 +61,7 @@ and downloads the public assets again. No job rebuilds after acceptance.
 
 ## After publication
 
-- Inspect the release page, channel, previous stable Latest for RCs, generated
+- Inspect the release page, channel, previous stable Latest for RCs, reviewed
   notes, five executables and manifest. Download independently and compare the
   manifest with the one retained by the run. With all assets in one directory,
   use `sha256sum -c checksums-sha256.txt` or `shasum -a 256 -c checksums-sha256.txt`.

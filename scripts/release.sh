@@ -10,6 +10,17 @@ validate() {
     [[ "$1" =~ $pattern ]] || { echo "Expected vX.Y.Z or vX.Y.Z-rc.N" >&2; exit 1; }
 }
 
+# Publish exactly the reviewed section, never a generated list of commit messages.
+notes() {
+    validate "$1"
+    awk -v heading="## $1" '
+        /^## / { selected = ($0 == heading); next }
+        selected && NF { found = 1 }
+        selected { print }
+        END { if (!found) exit 1 }
+    ' CHANGELOG.md || { echo "Missing release notes for $1" >&2; exit 1; }
+}
+
 digest() {
     if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
@@ -29,6 +40,7 @@ verify() (
 
 case ${1:-} in
     validate) validate "${2:-}" ;;
+    notes) notes "${2:-}" ;;
     record)
         file=${2:?missing executable}
         test -s "$file"
@@ -59,7 +71,8 @@ case ${1:-} in
         if [[ $tag == *-rc.* ]]; then prerelease=true; latest=false; fi
         tmp=$(mktemp -d)
         trap 'rm -rf -- "$tmp"' EXIT
-        gh release create "$tag" --draft --prerelease="$prerelease" --verify-tag --generate-notes --title "inTun $tag" \
+        notes "$tag" > "$tmp/notes.md"
+        gh release create "$tag" --draft --prerelease="$prerelease" --verify-tag --notes-file "$tmp/notes.md" --title "inTun $tag" \
             "${files[@]/#/dist/}" "dist/$manifest"
         check_download() {
             gh release download "$tag" --dir "$tmp/$1"
@@ -75,5 +88,5 @@ case ${1:-} in
         fi
         check_download published
         ;;
-    *) echo 'Usage: release.sh validate TAG | record FILE | bundle | publish TAG' >&2; exit 2 ;;
+    *) echo 'Usage: release.sh validate TAG | notes TAG | record FILE | bundle | publish TAG' >&2; exit 2 ;;
 esac

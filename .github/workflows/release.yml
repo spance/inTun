@@ -2,6 +2,7 @@ name: Build and Release
 
 on:
   push:
+    branches: ["release/v*"] # Preflight only, without a publishable tag.
     tags: ["v*"]
   workflow_dispatch: {} # Rehearsal only, even if dispatched on a tag.
 
@@ -23,7 +24,9 @@ jobs:
       - id: version
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            bash scripts/release.sh validate "$GITHUB_REF_NAME"
+            bash scripts/release.sh notes "${GITHUB_REF_NAME#release/}"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
             echo "version=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             echo "version=dev-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"

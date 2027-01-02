@@ -58,7 +58,7 @@ make install    # 构建并复制到 /usr/local/bin/
 
 ### 预编译二进制
 
-从 [Releases](https://github.com/spance/intun/releases) 选择与系统和处理器匹配的构建，安装前核对 SHA-256。本分支介绍 V2，标有 RC 的预发布版不等于最新稳定版。V2 可用 `intun --version` 查看版本。
+从[最新稳定版](https://github.com/spance/intun/releases/latest)选择与系统和处理器匹配的程序，安装前对照 `checksums-sha256.txt` 核对 SHA-256。运行 `intun --version` 或在隧道列表按 `?` 可查看完整版本号。[查看 V2 更新内容](CHANGELOG.md)。
 
 **从 V1 升级？** 保留原程序，退出后备份已有的隧道历史。TCP 和 SFTP 不需要在服务端安装 inTun；使用 UDP 时，需将匹配的程序放到远端账号非交互会话的 `PATH` 中。详见[升级、部署与回退](docs/upgrade.md)。
 

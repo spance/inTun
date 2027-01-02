@@ -1,8 +1,9 @@
 # inTun roadmap
 
-**Current stage: V2.0 stabilization, before RC publication.** The feature set is frozen for
-stabilization. These are release criteria and plans, not shipped features or
-dates. See the [changelog](../CHANGELOG.md) for implemented changes.
+V2.0 is the baseline for the next minor releases. See the
+[changelog](../CHANGELOG.md) for implemented changes. The stages below
+describe release criteria, not a record of completed runs. V2.1 and V2.2
+are plans, not commitments or dates.
 
 ## V2.0 release stages
 

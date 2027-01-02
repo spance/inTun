@@ -58,9 +58,9 @@ make install    # Builds and copies to /usr/local/bin/
 
 ### Prebuilt Binaries
 
-Choose a build for your OS and CPU from [Releases](https://github.com/spance/intun/releases).
-This branch describes V2; an RC is a prerelease, not the latest stable version.
-Verify the SHA-256 checksum before installing. Run `intun --version` to identify a V2 build.
+Choose a build for your OS and CPU from the [latest stable release](https://github.com/spance/intun/releases/latest).
+Verify it against `checksums-sha256.txt` before installing. Run `intun --version`
+or press `?` on the tunnel list to see the full version. [What's new in V2](CHANGELOG.md).
 
 **Upgrading from V1?** Keep the previous binary and back up any tunnel history.
 TCP and SFTP do not require inTun on the server. For UDP, install the matching
