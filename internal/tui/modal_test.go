@@ -75,15 +75,15 @@ func TestHelpStartsWithFullBuildVersion(t *testing.T) {
 		var content []string
 		for _, line := range strings.Split(view, "\n") {
 			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "│") {
-				content = append(content, strings.Trim(line, " │"))
+			if text := strings.Trim(line, " │─"); strings.HasPrefix(line, "│") && text != "" {
+				content = append(content, strings.Join(strings.Fields(text), " "))
 			}
 		}
-		heading := "Keys  " + m.screenName()
+		heading := "Shortcut Keys " + m.screenName()
 		if m.version != "" {
 			heading = m.version + "\n" + heading
 		}
-		if !strings.HasPrefix(strings.Join(content, "\n"), "\n"+heading+"\n") {
+		if !strings.HasPrefix(strings.Join(content, "\n"), heading+"\n") {
 			t.Fatalf("%s: unexpected first lines in help:\n%s", m.screenName(), view)
 		}
 		m = updateModel(m, keyEsc())
@@ -91,14 +91,14 @@ func TestHelpStartsWithFullBuildVersion(t *testing.T) {
 }
 
 func TestRenderModalKeepsBorderAligned(t *testing.T) {
-	body := strings.Join([]string{
+	body := []string{
 		lipgloss.NewStyle().Background(lipgloss.Color("#D29922")).Render("Confirm Exit"),
 		"",
 		"Active tunnels are still running",
 		"this line is intentionally much longer than the modal content width and should be clipped",
-	}, "\n")
+	}
 
-	clean := stripANSI(components.RenderModal(80, body, 56).Content)
+	clean := stripANSI(components.MeasureModal(80, 24, 56, 0).Render(body).Content)
 	lines := strings.Split(clean, "\n")
 
 	for _, line := range lines {
@@ -115,11 +115,11 @@ func TestRenderModalKeepsBorderAligned(t *testing.T) {
 }
 
 func TestOverlayCentersModalAsSingleBlock(t *testing.T) {
-	modal := components.RenderModal(120, strings.Join([]string{
+	modal := components.MeasureModal(120, 30, 56, 0).Render([]string{
 		lipgloss.NewStyle().Background(lipgloss.Color("#D29922")).Render("Confirm Exit"),
 		"Active tunnels are still running",
 		"[Enter/Y/Q] Exit    [Esc/N] Cancel",
-	}, "\n"), 56)
+	})
 
 	clean := stripANSI(components.OverlayCentered(strings.Repeat("\n", 30), modal, 120, 30))
 	positions := make([]int, 0)
@@ -144,7 +144,7 @@ func TestOverlayMasksBaseOutsideModal(t *testing.T) {
 		baseLines[i] = fmt.Sprintf("base-row-%02d", i)
 	}
 	base := strings.Join(baseLines, "\n")
-	modal := components.RenderModal(80, "Confirm Exit", 32)
+	modal := components.MeasureModal(80, 12, 32, 0).Render([]string{"Confirm Exit"})
 
 	clean := stripANSI(components.OverlayCentered(base, modal, 80, 12))
 	lines := strings.Split(clean, "\n")
@@ -165,7 +165,7 @@ func TestOverlayMasksModalRows(t *testing.T) {
 		baseLines[i] = "background-list-item-border"
 	}
 	base := strings.Join(baseLines, "\n")
-	modal := components.RenderModal(80, "Confirm Exit", 32)
+	modal := components.MeasureModal(80, 12, 32, 0).Render([]string{"Confirm Exit"})
 
 	clean := stripANSI(components.OverlayCentered(base, modal, 80, 12))
 	for _, line := range strings.Split(clean, "\n") {

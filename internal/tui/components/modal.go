@@ -95,20 +95,32 @@ func modalFrame(screenWidth, preferred int) lipgloss.Style {
 	return theme.Panel(width, 0, true).Padding(1, padding)
 }
 
-// MeasureModal grows a pre-styled dialog to fit its longest unbroken line
-// when possible. The returned content dimensions exclude borders and padding.
-func MeasureModal(screenWidth, screenHeight, preferred, lineWidth int) (width, cols, rows int) {
+// ModalLayout keeps measurement and drawing on the same frame. Columns and
+// Rows exclude its borders and padding.
+type ModalLayout struct {
+	frame         lipgloss.Style
+	Columns, Rows int
+}
+
+// MeasureModal grows a pre-styled dialog to fit its longest unbroken line.
+func MeasureModal(screenWidth, screenHeight, preferred, lineWidth int) ModalLayout {
 	frame := modalFrame(screenWidth, preferred)
 	if wanted := lineWidth + frame.GetHorizontalFrameSize(); wanted > preferred {
 		frame = modalFrame(screenWidth, wanted)
 	}
-	width = frame.GetWidth()
-	return width, max(1, width-frame.GetHorizontalFrameSize()), max(1, screenHeight-frame.GetVerticalFrameSize())
+	if screenHeight < 10 {
+		frame = frame.PaddingTop(0).PaddingBottom(0)
+	}
+	return ModalLayout{
+		frame:   frame,
+		Columns: max(1, frame.GetWidth()-frame.GetHorizontalFrameSize()),
+		Rows:    max(1, screenHeight-frame.GetVerticalFrameSize()),
+	}
 }
 
-// RenderModal frames pre-styled lines whose scrolling is managed by the caller.
-func RenderModal(screenWidth int, body string, modalWidth int) ModalView {
-	return drawModal(modalFrame(screenWidth, modalWidth), strings.Split(body, "\n"))
+// Render frames the visible lines chosen by the caller.
+func (l ModalLayout) Render(lines []string) ModalView {
+	return drawModal(l.frame, lines)
 }
 
 func drawModal(style lipgloss.Style, lines []string) ModalView {

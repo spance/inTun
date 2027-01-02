@@ -28,6 +28,8 @@ func TestVisual(t *testing.T) {
 	}{
 		{"notice", 32, 8},
 		{"report", 80, 18},
+		{"help", 60, 14},
+		{"help-short", 32, 8},
 		{"hosts", 80, 24},
 		{"types", 120, 24},
 		{"ports", 80, 18},
@@ -43,6 +45,12 @@ func TestVisual(t *testing.T) {
 			})
 			defer m.Close()
 			switch tc.name {
+			case "help", "help-short":
+				m.version = "v1.2.0-53-g0123456"
+				if tc.name == "help-short" {
+					m.list = tunnels.New(&listControlsStub{items: []tunnel.Snapshot{{ID: 1, Status: tunnel.StatusRunning}}})
+				}
+				m = updateModel(m, keyMsg("?"))
 			case "notice":
 				m.setStatusConfirm("Upload complete", components.ModalField{Label: "TO", Value: "/data/archive.txt"})
 			case "report":
@@ -83,6 +91,9 @@ func TestVisual(t *testing.T) {
 				}
 			}
 			m.resize(tc.width, tc.height)
+			if tc.name == "help-short" {
+				m.handleHelpKey("end")
+			}
 			checkFixture(t, tc.name, checkedPage(t, m))
 		})
 	}

@@ -221,11 +221,12 @@ func TestWrappedHelpVersionLeavesShortcutsReachable(t *testing.T) {
 		m.resize(32, height)
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome}))
 		body := checkedPage(t, m)
-		if !strings.Contains(body, m.version[:28]) || !strings.Contains(body, m.version[28:]) || !strings.Contains(body, "Esc  Close") {
-			t.Fatalf("version clipped at 32x%d:\n%s", height, body)
+		if !strings.Contains(body, m.version[:28]) || !strings.Contains(body, m.version[28:]) ||
+			!strings.Contains(body, "Create") || !strings.Contains(body, "Close") {
+			t.Fatalf("version or shortcuts clipped at 32x%d:\n%s", height, body)
 		}
 		m = updateModel(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
-		if body = checkedPage(t, m); !strings.Contains(body, "First / last") || !strings.Contains(body, "Esc  Close") {
+		if body = checkedPage(t, m); !strings.Contains(body, "First / last") || !strings.Contains(body, "Close") {
 			t.Fatalf("last shortcut unreachable at 32x%d:\n%s", height, body)
 		}
 	}

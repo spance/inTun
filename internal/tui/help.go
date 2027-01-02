@@ -50,10 +50,11 @@ func scrollOffset(name string, offset, total, rows int) int {
 }
 
 type helpPage struct {
-	items          []key.Binding
-	version        []string
-	width, visible int
-	scrollHeader   bool
+	layout       components.ModalLayout
+	items        []key.Binding
+	version      []string
+	visible      int
+	scrollHeader bool
 }
 
 func (p helpPage) total() int {
@@ -65,16 +66,16 @@ func (p helpPage) total() int {
 
 func (m *Model) helpLayout(width int) helpPage {
 	version := components.SafeInline(m.version)
-	w, inner, height := components.MeasureModal(width, components.RenderHeight(m.height), 48, lipgloss.Width(version))
-	page := helpPage{items: m.helpItems(), width: w}
+	layout := components.MeasureModal(width, components.RenderHeight(m.height), 40, lipgloss.Width(version))
+	page := helpPage{items: m.helpItems(), layout: layout}
 	if version != "" {
-		page.version = strings.Split(ansi.HardwrapWc(version, inner, true), "\n")
+		page.version = strings.Split(ansi.HardwrapWc(version, layout.Columns, true), "\n")
 	}
-	page.visible = height - len(page.version) - 2 // Keys heading and close hint.
+	page.visible = layout.Rows - len(page.version) - 2 // Keys heading and close hint.
 	if page.visible < 1 {
 		// Scroll the header too if it would otherwise hide all shortcuts.
 		page.scrollHeader = true
-		page.visible = max(1, height-1)
+		page.visible = max(1, layout.Rows-1)
 	}
 	return page
 }
@@ -84,27 +85,59 @@ func (m *Model) helpView(width int) components.ModalView {
 	total := page.total()
 	start := min(m.modalOffset, max(0, total-page.visible))
 	end := min(start+page.visible, total)
-	var lines []string
-	for _, line := range page.version {
-		lines = append(lines, theme.MutedStyle.Render(line))
+	spare := page.visible - total
+	lines := page.heading(m.screenName(), start, end, spare)
+
+	// Size both the list and the pinned action from all keys, not just this page.
+	keyWidth := lipgloss.Width("Esc")
+	for _, item := range page.items {
+		keyWidth = max(keyWidth, lipgloss.Width(item.Help().Key))
 	}
-	heading := "Keys  " + m.screenName()
-	if !page.scrollHeader && page.visible < total {
-		heading = fmt.Sprintf("Keys  %d-%d/%d", start+1, end, total)
+	row := func(key, description string) string {
+		label := lipgloss.PlaceHorizontal(keyWidth+2, lipgloss.Center, key)
+		return theme.KeyStyle.Render(label) + "   " + description
 	}
-	lines = append(lines, components.ModalTitleStyle(components.ModalInfo).Render(heading))
 	items := page.items
 	if !page.scrollHeader {
 		items = items[start:end]
 	}
 	for _, item := range items {
 		h := item.Help()
-		label := lipgloss.PlaceHorizontal(10, lipgloss.Left, theme.KeyStyle.Render(h.Key))
-		lines = append(lines, label+theme.ShortcutStyle.Render(h.Desc))
+		lines = append(lines, row(h.Key, theme.ShortcutStyle.Render(h.Desc)))
 	}
 	if page.scrollHeader {
 		lines = lines[start:end]
 	}
-	lines = append(lines, theme.MutedStyle.Render("Esc  Close"))
-	return components.RenderModal(width, strings.Join(lines, "\n"), page.width)
+	if spare >= 1 {
+		lines = append(lines, theme.LineStyle.Render(strings.Repeat("─", page.layout.Columns)))
+	}
+	lines = append(lines, row("Esc", theme.MutedStyle.Render("Close")))
+	return page.layout.Render(lines)
+}
+
+func (p helpPage) heading(screen string, start, end, spare int) []string {
+	width := p.layout.Columns
+	var lines []string
+	for _, part := range p.version {
+		line := theme.MutedStyle.Render(part)
+		if len(p.version) == 1 && lipgloss.Width(line)+6 <= width {
+			line = lipgloss.PlaceHorizontal(width, lipgloss.Center, " "+line+" ",
+				lipgloss.WithWhitespaceChars("─"), lipgloss.WithWhitespaceStyle(theme.LineStyle))
+		} else {
+			line = lipgloss.PlaceHorizontal(width, lipgloss.Center, line)
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 0 && spare >= 2 {
+		lines = append(lines, "")
+	}
+	title := theme.SelectedStyle.Render("Shortcut Keys")
+	if !p.scrollHeader && spare < 0 {
+		title = theme.SelectedStyle.Render("Keys") + theme.MutedStyle.Render(fmt.Sprintf("  %d-%d/%d", start+1, end, len(p.items)))
+	}
+	lines = append(lines, components.SplitLine(title, theme.CursorStyle.Render(screen), width))
+	if spare >= 3 {
+		lines = append(lines, "")
+	}
+	return lines
 }
